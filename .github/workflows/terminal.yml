@@ -23,6 +23,11 @@ jobs:
           repository: wrong-nebula/jolteon
           ref: 69f0825a118a519257e09b38261cd80d39f4ec34
           path: .upstream/jolteon
+      - uses: actions/checkout@v4
+        with:
+          repository: wrong-nebula/clipen
+          ref: c9d92b14ae34c35ffd7d5f10842fd93a5d9d482a
+          path: .upstream/clipen
       - name: Build pinned CPU engines and Rust CLI
         run: |
           rustc --version
@@ -31,9 +36,13 @@ jobs:
           cargo build --locked --release
           cargo build --locked --release --manifest-path .upstream/sculta/Cargo.toml -p sculta-cli
           cargo build --locked --release --manifest-path .upstream/jolteon/Cargo.toml --bin jolteon
+          cargo build --locked --release --manifest-path .upstream/clipen/Cargo.toml -p clipen-cli
           mkdir -p dist/bin dist/examples dist/evidence dist/licenses
           cp target/release/ref dist/bin/
           cp .upstream/sculta/target/release/sculta .upstream/jolteon/target/release/jolteon dist/bin/
+          cp .upstream/clipen/target/release/clipen dist/bin/
+          cp .upstream/clipen/LICENSE-MIT dist/licenses/clipen.txt
+          cp .upstream/clipen/LICENSE-APACHE dist/licenses/clipen-apache.txt
           cp examples/* dist/examples/
           cp LICENSE dist/licenses/refstudio.txt
           cp .upstream/sculta/LICENSE dist/licenses/sculta.txt
@@ -94,6 +103,13 @@ jobs:
           bin/ref render evidence/ridges-low.sculta evidence/ridges-low-camera.json evidence/ridges-low.png
           bin/ref views evidence/ridges.sculta evidence/ridges-views
           bin/ref export evidence/ridges.sculta evidence/ridges.glb
+          bin/ref draw examples/window.clipen evidence/window-vector
+          bin/ref draw examples/badge.svg evidence/badge-vector
+          bin/ref export evidence/badge-vector/profile.sculta evidence/badge.glb
+          bin/ref views evidence/badge-vector/profile.sculta evidence/badge-views
+          test -s evidence/badge-vector/drawing.svg
+          test -s evidence/badge.glb
+          if bin/ref draw examples/window.clipen evidence/window-vector; then exit 1; fi
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()

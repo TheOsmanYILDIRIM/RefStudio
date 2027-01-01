@@ -1,0 +1,5 @@
+artboard(w=240, h=180, units="mm", bg="#f2ebd9");
+frame = rect(90,130,at=(75,25)) | fill("#6b4840");
+pane = rect(72,112,at=(84,34)) | fill("#b3aa92");
+mullion = rect(5,112,at=(117,34)) | fill("#6b4840");
+transom = rect(72,5,at=(84,85)) | fill("#6b4840");

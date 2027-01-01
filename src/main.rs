@@ -1,5 +1,6 @@
 mod scene;
 mod terrain;
+mod vector;
 use std::{env, fs, io, path::{Path, PathBuf}, process::{Command, ExitCode}};
 
 fn engine(name: &str) -> PathBuf {
@@ -76,11 +77,13 @@ fn execute(args: &[String]) -> Result<(), String> {
             png_size(p(2)).map_err(|e| e.to_string())?; Ok(())
         },
         Some("new" | "patch" | "emit" | "summary" | "catalog") => scene::command(args),
+        Some("draw") if args.len() == 3 => vector::draw(p(1),p(2)),
         Some("doctor") if args.len() == 1 => {
             run("sculta", &[Path::new("--version")])?;
-            run("jolteon", &[Path::new("--help")])
+            run("jolteon", &[Path::new("--help")])?;
+            run("clipen", &[Path::new("--help")])
         },
-        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor\nref new SCRIPT.lua OUT.json\nref patch IN.json EXPECTED_REV SCRIPT.lua OUT.json\nref emit IN.json OUT.sculta CAMERA.json\nref summary IN.json\nref catalog [ID]"); Ok(()) },
+        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor\nref new SCRIPT.lua OUT.json\nref patch IN.json EXPECTED_REV SCRIPT.lua OUT.json\nref emit IN.json OUT.sculta CAMERA.json\nref summary IN.json\nref catalog [ID]\nref draw INPUT.svg|INPUT.clipen NEW_OUTDIR"); Ok(()) },
         _ => Err("invalid arguments; run ref --help".into())
     }
 }
