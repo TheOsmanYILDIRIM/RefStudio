@@ -92,13 +92,14 @@ fn execute(args: &[String]) -> Result<(), String> {
         Some("rig") if args.len() == 3 => rig::rig(p(1),p(2)),
         Some("pose") if args.len() == 5 => pose::pose(p(1),p(2),args[3].parse().map_err(|_|"invalid frame index")?,p(4)),
         Some("passes") if args.len() == 4 => passes::render(p(1),p(2),p(3)),
+        Some("ensemble") if args.len() == 6 => pose::ensemble(p(1),p(2),p(3),p(4),p(5)),
         Some("doctor") if args.len() == 1 => {
             run("sculta", &[Path::new("--version")])?;
             run("jolteon", &[Path::new("--help")])?;
             run("clipen", &[Path::new("--help")])?;
             run("bonedry", &[Path::new("--help")])
         },
-        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor\nref new SCRIPT.lua OUT.json\nref patch IN.json EXPECTED_REV SCRIPT.lua OUT.json\nref emit IN.json OUT.sculta CAMERA.json\nref summary IN.json\nref catalog [ID]\nref draw INPUT.svg|INPUT.clipen NEW_OUTDIR\nref rig INPUT.bd NEW_OUTDIR\nref pose RIG.glb CAMERA.json FRAME NEW_OUTDIR\nref passes SCENE.sculta CAMERA.json NEW_OUTDIR"); Ok(()) },
+        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor\nref new SCRIPT.lua OUT.json\nref patch IN.json EXPECTED_REV SCRIPT.lua OUT.json\nref emit IN.json OUT.sculta CAMERA.json\nref summary IN.json\nref catalog [ID]\nref draw INPUT.svg|INPUT.clipen NEW_OUTDIR\nref rig INPUT.bd NEW_OUTDIR\nref pose RIG.glb CAMERA.json FRAME NEW_OUTDIR\nref passes SCENE.sculta CAMERA.json NEW_OUTDIR\nref ensemble SPEC.json HUMAN.glb BEAST.glb CAMERA.json NEW_OUTDIR"); Ok(()) },
         _ => Err("invalid arguments; run ref --help".into())
     }
 }

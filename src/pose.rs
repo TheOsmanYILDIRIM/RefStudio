@@ -144,3 +144,172 @@ mod tests{
         assert_eq!(p.project([0.,0.,1.]),Some([270.,600.,5.]));assert_eq!(p.project([0.5,0.,2.]),Some([420.,300.,5.]));assert!(p.project([0.,-6.,1.]).is_none());}
     #[test]fn rejects_truncated_glb(){assert!(glb(b"glTF").is_err());}
 }
+
+// A deliberately stylized pose-driven proxy scene. All body anchors originate from
+// sampled BoneDry tracks, with explicit artistic pose offsets; no skinning claim.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Actor {
+    id:String, kind:String, frame:usize, position:V, yaw:f64, scale:f64, color:V, look:V,
+    #[serde(default)] lean:f64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ensemble { actors:Vec<Actor>, props:Vec<Prop> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Prop {id:String,position:V,size:V,color:V}
+fn add(a:V,b:V)->V{std::array::from_fn(|i|a[i]+b[i])}
+fn mul(a:V,k:f64)->V{a.map(|x|x*k)}
+fn center(a:V,b:V)->V{mul(add(a,b),0.5)}
+fn vecstr(v:V)->String{format!("{:.6},{:.6},{:.6}",v[0],v[1],v[2])}
+fn safe_id(s:&str)->bool{!s.is_empty()&&s.len()<40&&s.as_bytes()[0].is_ascii_alphabetic()&&s.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'_')}
+fn finite(v:V)->bool{v.iter().all(|x|x.is_finite()&&x.abs()<1000.)}
+fn pigment(v:V)->bool{v.iter().all(|x|(0.0..=1.0).contains(x))}
+fn ell(s:&mut String,id:&str,p:V,radii:V,yaw:f64,col:V){
+    writeln!(s,"{id} = sphere(1,segs=24) | scale({}) | rot(0,0,{yaw:.5}) | move({}) | color({})",vecstr(radii),vecstr(p),vecstr(col)).unwrap();
+}
+fn link(s:&mut String,id:&str,a:V,b:V,r:f64,col:V){
+    let v=sub(b,a);let len=dot(v,v).sqrt();
+    if len<1e-6{return}
+    let pitch=(v[2]/len).clamp(-1.,1.).acos().to_degrees();
+    let yaw=v[1].atan2(v[0]).to_degrees();
+    writeln!(s,"{id} = sphere(1,segs=20) | scale({r:.6},{r:.6},{:.6}) | rot(0,{pitch:.6},0) | rot(0,0,{yaw:.6}) | move({}) | color({})",len*0.5+r*0.65,vecstr(center(a,b)),vecstr(col)).unwrap();
+}
+fn transform_actors(a:&Actor,js:&mut BTreeMap<String,Joint>){
+    let yaw=a.yaw.to_radians();let (si,co)=yaw.sin_cos();
+    for j in js.values_mut(){
+        let [x,y,z]=j.world;
+        let x=x+a.lean*(z-0.85).max(0.);
+        let z=z-a.lean.abs()*0.30*(z-0.85).max(0.);
+        j.world=add(a.position,mul([co*x-si*y,si*x+co*y,z],a.scale));
+    }
+}
+fn character_mesh(s:&mut String,a:&Actor,js:&BTreeMap<String,Joint>)->R<()>{
+    let get=|n:&str|js.get(n).map(|j|j.world).ok_or_else(||format!("{} missing {n}",a.id));
+    let id=|n:&str|format!("{}_{}",a.id,n);
+    let k=a.scale;
+    let skin=[0.85,0.68,0.55];let hair=[0.20,0.13,0.08];let lace=[0.90,0.86,0.72];
+    let col=a.color;
+    let direction=|angle:f64|[angle.to_radians().cos(),angle.to_radians().sin(),0.];
+    let pelvis=get("pelvis")?;let chest=get("chest")?;let head=get("head")?;
+    let forward=direction(a.yaw);
+    let look=sub(a.look,head);let face_yaw=look[1].atan2(look[0]).to_degrees();
+    let face=direction(face_yaw);
+    if a.kind=="beast" {
+        let neck=get("neck")?;
+        link(s,&id("neck"),chest,neck,0.24*k,col);
+        ell(s,&id("shoulder"),chest,mul([0.35,0.30,0.33],k),a.yaw,col);
+        ell(s,&id("body"),center(pelvis,chest),mul([0.52,0.30,0.34],k),a.yaw,col);
+        ell(s,&id("head"),head,mul([0.24,0.19,0.22],k),face_yaw,col);
+        let muzzle=add(head,add(mul(face,0.23*k),[0.,0.,-0.06*k]));
+        ell(s,&id("muzzle"),muzzle,mul([0.24,0.125,0.105],k),face_yaw,col);
+        let jaw=add(muzzle,[0.,0.,-0.115*k]);
+        ell(s,&id("jaw"),jaw,mul([0.19,0.095,0.035],k),face_yaw,col);
+        let side=[-face[1],face[0],0.];
+        let ear=add(head,add(mul(face,-0.14*k),mul(side,0.14*k)));
+        link(s,&id("ear"),add(ear,[0.,0.,0.10*k]),add(ear,[0.,0.,-0.22*k]),0.075*k,col);
+        for sign in [-1.,1.] {
+            let eye=add(head,add(mul(side,sign*0.16*k),add(mul(face,0.075*k),[0.,0.,0.055*k])));
+            ell(s,&id(if sign<0.{"eye_r"}else{"eye_l"}),eye,mul([0.029,0.029,0.025],k),face_yaw,[0.95,0.95,0.90]);
+        }
+        for (i,off) in [-0.06,0.015,0.085].iter().enumerate(){
+            let tooth=add(muzzle,add(mul(face,*off*k),[0.,0.,-0.095*k]));
+            ell(s,&id(&format!("tooth{i}")),tooth,mul([0.014,0.025,0.035],k),face_yaw,lace);
+        }
+        for pair in ["FL","FR","BL","BR"] {
+            let thigh=get(&format!("thigh_{pair}"))?;let shin=get(&format!("shin_{pair}"))?;
+            let root=if pair.starts_with('F'){chest}else{pelvis};
+            link(s,&id(&format!("leg_{pair}")),root,thigh,0.11*k,col);
+            link(s,&id(&format!("shin_{pair}")),thigh,shin,0.075*k,col);
+            ell(s,&id(&format!("paw_{pair}")),add(shin,[0.,0.,-0.10*k]),mul([0.10,0.08,0.07],k),a.yaw,col);
+        }
+        return Ok(())
+    }
+    link(s,&id("torso"),pelvis,chest,0.16*k,col);
+    ell(s,&id("bodice"),chest,mul([0.13,0.205,0.22],k),a.yaw,col);
+    link(s,&id("neck"),chest,head,0.065*k,skin);
+    let face_center=add(head,[0.,0.,0.085*k]);
+    ell(s,&id("face"),face_center,mul([0.115,0.10,0.145],k),face_yaw,skin);
+    ell(s,&id("nose"),add(face_center,mul(face,0.108*k)),mul([0.044,0.033,0.040],k),face_yaw,skin);
+    ell(s,&id("hair"),add(add(face_center,mul(face,-0.045*k)),[0.,0.,0.075*k]),mul([0.115,0.105,0.095],k),face_yaw,hair);
+    ell(s,&id("collar"),add(chest,add(mul(forward,0.10*k),[0.,0.,0.14*k])),mul([0.045,0.14,0.07],k),a.yaw,lace);
+    if a.kind=="woman"{
+        // Two layered skirt volumes, with room for the sampled stepping feet.
+        let hem=add(pelvis,mul(forward,0.045*k));
+        writeln!(s,"{} = cone(0.39,0.16,0.92,segs=32) | scale({k:.6},{k:.6},{k:.6}) | rot(0,0,{:.6}) | move({}) | color({})",id("skirt"),a.yaw,vecstr([hem[0],hem[1],pelvis[2]-0.43*k]),vecstr(col)).unwrap();
+        ell(s,&id("waist"),pelvis,mul([0.14,0.17,0.13],k),a.yaw,col);
+    }
+    for side in ["L","R"]{
+        let shoulder=get(&format!("upper_arm_{side}"))?;let elbow=get(&format!("forearm_{side}"))?;
+        let hand=add(elbow,add(mul(forward,if a.kind=="man"{0.13*k}else{0.10*k}),[0.,0.,-0.18*k]));
+        link(s,&id(&format!("upper_{side}")),shoulder,elbow,0.075*k,col);
+        link(s,&id(&format!("fore_{side}")),elbow,hand,0.052*k,col);
+        ell(s,&id(&format!("hand_{side}")),hand,mul([0.055,0.043,0.068],k),a.yaw,skin);
+        let hip=get(&format!("thigh_{side}"))?;let knee=get(&format!("shin_{side}"))?;let ankle=get(&format!("foot_{side}"))?;
+        if a.kind=="man" {
+            link(s,&id(&format!("thigh_{side}")),hip,knee,0.085*k,col);
+            link(s,&id(&format!("shin_{side}")),knee,ankle,0.065*k,col);
+        }
+        ell(s,&id(&format!("shoe_{side}")),add(ankle,add(mul(forward,0.065*k),[0.,0.,-0.03*k])),mul([0.13,0.062,0.055],k),a.yaw,col);
+    }
+    if a.kind=="man"{
+        let card=add(chest,add(mul(forward,0.13*k),[0.,0.,-0.18*k]));
+        writeln!(s,"{} = box(0.045,0.10,0.14) | rot(0,0,{:.6}) | move({}) | color({})",id("cards"),a.yaw,vecstr(card),vecstr(lace)).unwrap();
+    }
+    Ok(())
+}
+pub fn ensemble(spec:&Path,human:&Path,beast:&Path,cam:&Path,dir:&Path)->R<()>{
+    for (path,limit) in [(spec,64_000),(human,32_000_000),(beast,32_000_000),(cam,64_000)]{
+        if fs::metadata(path).map_err(|e|e.to_string())?.len()>limit{return Err("ensemble input too large".into())}
+    }
+    let spec:Ensemble=serde_json::from_slice(&fs::read(spec).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    if spec.actors.is_empty()||spec.actors.len()>16||spec.props.len()>32{return Err("ensemble size limit".into())}
+    let h=fs::read(human).map_err(|e|e.to_string())?;let b=fs::read(beast).map_err(|e|e.to_string())?;
+    let c:Camera=serde_json::from_slice(&fs::read(cam).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    let p=Projection::new(c)?;
+    let mut src=String::from("# RefStudio BoneDry pose-driven proxy ensemble; Z-up metres.\n");
+    let mut dsl=format!("artboard(w={},h={},units=\"px\",bg=\"#000000\");\n",p.w,p.h);
+    let mut people=Vec::new();let mut records=Vec::new();
+    let mut names=std::collections::BTreeSet::new();
+    let mut counter=0;
+    for a in &spec.actors{
+        if !safe_id(&a.id)||!names.insert(a.id.clone())||!matches!(a.kind.as_str(),"woman"|"man"|"beast")||!finite(a.position)||!finite(a.look)||!pigment(a.color)||!a.yaw.is_finite()||a.yaw.abs()>360.||!a.lean.is_finite()||a.lean.abs()>1.||!(0.2..=4.).contains(&a.scale){return Err("invalid actor".into())}
+        let (mut js,t)=joints(if a.kind=="beast"{&b}else{&h},a.frame)?;
+        transform_actors(a,&mut js);
+        character_mesh(&mut src,a,&js)?;
+        let points:BTreeMap<_,_>=js.iter().map(|(n,j)|(n.clone(),p.project(j.world))).collect();
+        let mut body=vec![0.;75];
+        let mut set=|i:usize,v:Option<V>|{if let Some(v)=v{body[i*3]=v[0];body[i*3+1]=v[1];body[i*3+2]=1.;}};
+        if a.kind!="beast" {
+            for (i,n) in BODY {set(i,points[n]);}
+            set(1,p.project(center(js["upper_arm_L"].world,js["upper_arm_R"].world)));set(8,points["pelvis"]);
+            people.push(json!({"person_id":[people.len()],"pose_keypoints_2d":body,"face_keypoints_2d":[],"hand_left_keypoints_2d":[],"hand_right_keypoints_2d":[]}));
+        }
+        for (n,j) in &js{
+            if a.kind!="beast"&&n.starts_with("tail"){continue}
+            if let Some(v)=points[n]{
+                let color=if a.kind=="beast"{"#8888ff"}else if n.ends_with("_L"){"#00d6ff"}else if n.ends_with("_R"){"#ff7755"}else{"#ffd84c"};
+                if let Some(u)=j.parent.as_ref().and_then(|s|points.get(s)).copied().flatten(){
+                    if (v[0]-u[0]).hypot(v[1]-u[1])>0.01{writeln!(dsl,"l{counter} = line(({:.4},{:.4}),({:.4},{:.4})) | stroke(\"{color}\",width=3);",v[0],v[1],u[0],u[1]).unwrap();}
+                }
+                writeln!(dsl,"j{counter} = circle(r=2,at=({:.4},{:.4})) | fill(\"#ffffff\");",v[0],v[1]).unwrap();counter+=1;
+            }
+        }
+        records.push(json!({"id":a.id,"kind":a.kind,"frame":a.frame,"time_seconds":t,"position":a.position,"yaw":a.yaw,"look":a.look,"joints":js.iter().map(|(n,j)|json!({"name":n,"world_z_up_m":j.world,"pixel_xy_depth_m":points[n],"parent":j.parent})).collect::<Vec<_>>()}));
+    }
+    for a in &spec.props{
+        if !safe_id(&a.id)||!names.insert(a.id.clone())||!finite(a.position)||!finite(a.size)||a.size.iter().any(|v|*v<=0.)||!pigment(a.color){return Err("invalid prop".into())}
+        writeln!(src,"{} = box({}) | move({}) | color({})",a.id,vecstr(a.size),vecstr(a.position),vecstr(a.color)).unwrap();
+    }
+    fs::create_dir(dir).map_err(|e|e.to_string())?;
+    let model=dir.join("scene.sculta");let source=dir.join("pose.clipen");let png=dir.join("pose.png");
+    fs::write(&model,src).map_err(|e|e.to_string())?;
+    fs::write(&source,dsl).map_err(|e|e.to_string())?;
+    fs::write(dir.join("pose.json"),serde_json::to_vec_pretty(&json!({"version":1.3,"people":people,"refstudio":{"width":p.w,"height":p.h,"actors":records,"visibility":"in-frame only; no occlusion; pose-driven proxy geometry, not skinned mesh"}})).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    let size=format!("{}x{}",p.w,p.h);
+    crate::run("clipen",&[Path::new("eval"),&source,Path::new("--size"),Path::new(&size),Path::new("--png"),&png])?;
+    if crate::png_size(&png).map_err(|e|e.to_string())?!=(p.w,p.h){return Err("ensemble pose size mismatch".into())}
+    crate::render(&model,cam,&dir.join("beauty.png"))?;
+    Ok(())
+}

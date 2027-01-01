@@ -183,6 +183,25 @@ jobs:
           rgb=[tuple(p['rgb']) for p in m['parts']]
           assert len(set(rgb))==3 and (0,0,0) not in rgb
           PY
+          bin/ref ensemble examples/baroque-ensemble.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb examples/baroque-camera.json evidence/baroque-ensemble
+          bin/ref views evidence/baroque-ensemble/scene.sculta evidence/baroque-ensemble/views
+          bin/ref passes evidence/baroque-ensemble/scene.sculta examples/baroque-camera.json evidence/baroque-ensemble/passes
+          bin/ref render evidence/baroque-ensemble/scene.sculta examples/baroque-camera-full.json evidence/baroque-ensemble/full.png
+          cmp evidence/baroque-ensemble/beauty.png evidence/baroque-ensemble/passes/beauty.png
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('evidence/baroque-ensemble')
+          g=json.loads((p/'pose.json').read_text())
+          a=g['refstudio']['actors']
+          assert len(g['people'])==5 and len(a)==6
+          assert [x['kind'] for x in a].count('woman')==4
+          assert [x['kind'] for x in a].count('beast')==1
+          assert all(len(x['pose_keypoints_2d'])==75 for x in g['people'])
+          assert len({x['id'] for x in a})==6
+          ids=json.loads((p/'passes/object-id.json').read_text())
+          assert all(any(v['name'].startswith(x['id']+'_') for v in ids['parts']) for x in a)
+          PY
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()

@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: 512909f CI ve VM depth/mask/alpha/1080×2400 doğrulaması başarılı. Aynı rasterizer üzerinden geometrik normal ve parça ID pass eklendi, CI bekleniyor. Tam v0.1 açık.
+Durum: cb719b4 CI ve VM normal/part-ID doğrulaması geçti. Çoklu BoneDry pose-driven barok sahne prototipi kodlandı, CI bekliyor. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
@@ -33,4 +33,7 @@ RootCause örneği: `ref new examples/ridges.lua ridges.json`, ardından `ref em
 `ref pose walk-out/rig.glb examples/pose-camera.json 3 pose-out`: pinli BoneDry animasyonundan indeksli gerçek kare örneği; Sculta Z-up ortak kamera projeksiyonu, Clipen raster PNG/SVG ve named joint JSON. İnsan için kısmi BODY_25 (eksik yüz/el/ayak uçları confidence 0), hayvan için isimli eklem grafiği. Görünürlük yalnız kadraj içi; oklüzyon yok. Genel glTF rig ve sahne içi transform/çoklu karakter henüz desteklenmiyor.
 
 ### Kamera referans pass'leri (CI bekliyor)
-`ref passes examples/baroque.sculta examples/baroque-camera.json passes-out` aynı kamera ve Sculta rasterizer ile beauty, RGBA alpha, opaque silhouette mask, depth PNG ve ham depth.f32le (metre, row-major, NaN background) + depth.json üretir. Yeni normal.png görünür yüzün kamera uzayında düz geometrik normalini RGB olarak kodlar (+X sağ, +Y yukarı, +Z kameraya; 0.5*n+0.5); object-id.png ve object-id.json Sculta yerleşimli parça isimleri/RGB eşlemesini verir. Bu iki yeni pass CI bekliyor; smooth shading normal, semantik karakter grupları ve şeffaf yüzey depth henüz yok. `ref render examples/baroque.sculta examples/baroque-camera-full.json full.png` 1080×2400 gerçek render. Upstream değişikliği pinli kaynağa script ile uygulanır; 4096 piksel kenar, 8.5M piksel toplam sınırı. Pose/Clipen henüz 2048 sınırında.
+`ref passes examples/baroque.sculta examples/baroque-camera.json passes-out` aynı kamera ve Sculta rasterizer ile beauty, RGBA alpha, opaque silhouette mask, depth PNG ve ham depth.f32le (metre, row-major, NaN background) + depth.json üretir. Yeni normal.png görünür yüzün kamera uzayında düz geometrik normalini RGB olarak kodlar (+X sağ, +Y yukarı, +Z kameraya; 0.5*n+0.5); object-id.png ve object-id.json Sculta yerleşimli parça isimleri/RGB eşlemesini verir. Bu iki pass CI ve ağsız VM'de doğrulandı; smooth shading normal, semantik karakter grupları ve şeffaf yüzey depth henüz yok. `ref render examples/baroque.sculta examples/baroque-camera-full.json full.png` 1080×2400 gerçek render. Upstream değişikliği pinli kaynağa script ile uygulanır; 4096 piksel kenar, 8.5M piksel toplam sınırı. Pose/Clipen henüz 2048 sınırında.
+
+### Çoklu poz sahnesi (CI bekliyor)
+`ref ensemble examples/baroque-ensemble.json walk-out/rig.glb wolf-out/rig.glb examples/baroque-camera.json ensemble-out`: gerçek BoneDry frame'leri, actor transform, bağımsız baş bakışı, Sculta giyimli proxy geometri, Clipen poz PNG/JSON ve aynı kamera render. Skinning yerine eklem tabanlı parametrik silüetler kullanılır. Görünürlük henüz kadraj bazlı; yüz/eller ve giysi simülasyonu yok. Bu JSON dahili fixture, Lua ortak sahne komutlarına bağlantı sonraki adım.
