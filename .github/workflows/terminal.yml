@@ -199,6 +199,17 @@ jobs:
           assert [x['kind'] for x in a].count('beast')==1
           assert all(len(x['pose_keypoints_2d'])==75 for x in g['people'])
           assert len({x['id'] for x in a})==6
+          import math,struct
+          actors={x['id']:x for x in a}
+          def head(actor):
+              return next(j for j in actor['joints'] if j['name']=='head')
+          death=head(actors['death'])
+          assert death['pixel_xy_depth_m'] is not None
+          assert math.dist(actors['f4']['look'],death['world_z_up_m'])<0.01
+          assert death['pixel_xy_depth_m'][2]<head(actors['f4'])['pixel_xy_depth_m'][2]
+          assert all(head(x)['pixel_xy_depth_m'] is not None for x in a)
+          assert struct.unpack('>II',(p/'full.png').read_bytes()[16:24])==(1080,2400)
+          assert (p/'passes/depth.f32le').stat().st_size==540*1200*4
           ids=json.loads((p/'passes/object-id.json').read_text())
           assert all(any(v['name'].startswith(x['id']+'_') for v in ids['parts']) for x in a)
           PY
