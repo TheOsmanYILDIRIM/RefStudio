@@ -70,7 +70,7 @@ replace(render,
                     let path = std::env::var_os("REFSTUDIO_DEPTH_RAW").ok_or("missing depth output path")?;
                     std::fs::write(path, raw).map_err(|e|e.to_string())?;
                     let path = std::env::var_os("REFSTUDIO_DEPTH_META").ok_or("missing depth metadata path")?;
-                    let meta = format!("{{\"width\":{},\"height\":{},\"visible_min_m\":{},\"visible_max_m\":{},\"encoding\":\"row-major little-endian float32 metres; NaN background; PNG near white far dark\"}}\n",width,height,lo,hi);
+                    let meta = format!(r#"{{"width":{},"height":{},"visible_min_m":{},"visible_max_m":{},"encoding":"row-major little-endian float32 metres; NaN background; PNG near white far dark"}}"#,width,height,lo,hi);
                     std::fs::write(path, meta).map_err(|e|e.to_string())?;
                 }
                 return Ok(encode_png(&data));

@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: d71f0de CI ve VM gerçek animasyon örneklemesi başarılı. Sculta'nın pinli kamera rasterizer'ına sınırlı 4096px/8.5MP ve opaque depth/mask/alpha uzantısı eklendi; CI bekliyor. Tam v0.1 açık.
+Durum: d71f0de CI ve VM gerçek animasyon örneklemesi başarılı. Sculta'nın pinli kamera rasterizer'ına sınırlı 4096px/8.5MP ve opaque depth/mask/alpha uzantısı eklendi; ilk CI Sculta JSON escape hatasıyla durdu; raw string düzeltmesi yeni CI bekliyor. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
