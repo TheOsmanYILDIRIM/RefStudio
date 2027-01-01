@@ -112,6 +112,34 @@
         0.035,
         0.045
       ]
+    },
+    "plane.01": {
+      "label": "World-fixed opaque rectangular card",
+      "kind": "plane",
+      "size": [
+        1,
+        0.005,
+        1
+      ],
+      "color": [
+        0.72,
+        0.55,
+        0.33
+      ]
+    },
+    "billboard.01": {
+      "label": "Camera-facing opaque rectangular card",
+      "kind": "billboard",
+      "size": [
+        1,
+        0.005,
+        1
+      ],
+      "color": [
+        0.3,
+        0.56,
+        0.4
+      ]
     }
   }
 }

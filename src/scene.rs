@@ -19,7 +19,7 @@ fn read(p: &Path) -> Res<String> {
 #[serde(deny_unknown_fields)]
 struct Asset { label: String, kind: String, size: V, color: V }
 impl Asset {
-    fn check(&self) -> bool { matches!(self.kind.as_str(),"box"|"sphere"|"cone"|"ridge"|"woman"|"man"|"beast") && positive(self.size) && rgb(self.color) && self.label.len()<=128 }
+    fn check(&self) -> bool { matches!(self.kind.as_str(),"box"|"sphere"|"cone"|"ridge"|"woman"|"man"|"beast"|"plane"|"billboard") && positive(self.size) && rgb(self.color) && self.label.len()<=128 }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -75,6 +75,7 @@ impl Scene {
         for (k,o) in &self.objects {
             if !id(k)||!id(&o.asset_id)||!o.asset.check()||!valid(o.pos)||!positive(o.scale)||!positive(std::array::from_fn(|i|o.scale[i]*o.asset.size[i]))||!rgb(o.color)||!o.yaw.is_finite()||o.yaw.abs()>36000. { return Err(format!("invalid object {k}")); }
         }
+        if self.objects.values().any(|o|matches!(o.asset.kind.as_str(),"plane"|"billboard") && (o.scale[1]*o.asset.size[1]>0.02 || o.scale[0]*o.asset.size[0]>100. || o.scale[2]*o.asset.size[2]>100.)){return Err("2.5D card thickness max .02 m; width/height max 100 m".into());}
         let mut count=0;
         for (k,o) in &self.objects {
             if o.is_actor(){
@@ -98,6 +99,10 @@ impl Scene {
             if o.is_actor(){continue;}
             let name=format!("rsobj_{}",key.bytes().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join(""));
             let s:V=std::array::from_fn(|i|o.scale[i]*o.asset.size[i]);
+            if matches!(o.asset.kind.as_str(),"plane"|"billboard"){
+                out.push_str(&format!("{name} = load(\"card_{i}.obj\") | color({},{},{})\n",o.color[0],o.color[1],o.color[2]));
+                continue;
+            }
             let shape= match o.asset.kind.as_str() {
                 "ridge"=>format!("load(\"terrain_{i}.obj\") | scale({},{},{}) | move(0,0,{})",s[0],s[1],s[2],-s[2]/2.),
                 "box"=>format!("box({},{},{})",s[0],s[1],s[2]),
@@ -122,6 +127,11 @@ impl Scene {
                 if path.exists(){return Err(format!("output exists: {}",path.display()));}
                 src=src.replace(&format!("\"terrain_{i}.obj\""),&format!("\"{name}\""));
                 pending.push((path,crate::terrain::ridge_obj(o.seed)?));
+            }else if matches!(o.asset.kind.as_str(),"plane"|"billboard"){
+                let name=format!("{file}.card_{i}.obj");let path=parent.join(&name);
+                if path.exists(){return Err(format!("output exists: {}",path.display()));}
+                src=src.replace(&format!("\"card_{i}.obj\""),&format!("\"{name}\""));
+                pending.push((path,card_obj(o,&self.camera)));
             }
         }
         for (path,bytes) in pending {save_new(&path,bytes.as_bytes())?;}
@@ -171,7 +181,7 @@ impl Scene {
                 let col=format!("#{:02x}{:02x}{:02x}{:02x}",rgba[0],rgba[1],rgba[2],rgba[3]);
                 let shape=if v.shape=="rect"{format!("rect({a:.6},{b:.6},at=({x:.6},{y:.6}))")}
                     else{format!("ellipse(rx={:.6},ry={:.6},at=({:.6},{:.6}))",a/2.,b/2.,x+a/2.,y+b/2.)};
-                writeln!(dsl,"layer{i} = {shape} | fill(\"{col}\");").unwrap();
+                writeln!(dsl,"layer{i} = {shape} | fill(\"{col}\") | stroke(\"#00000000\",width=1);").unwrap();
             }
             let src=dir.join(format!("{name}.clipen"));let png=dir.join(format!("{name}.png"));
             save_new(&src,dsl.as_bytes())?;
@@ -193,6 +203,35 @@ impl Scene {
         composite.save(dir.join("composite.png")).map_err(|e|e.to_string())?;
         Ok(())
     }
+}
+// A world-space card is an opaque, closed, very thin rectangular slab.
+// For billboards the right/up axes follow the saved orthographic output camera.
+// The center of its lower edge is the object position; debug views see the
+// actual generated geometry, not a screen overlay.
+fn card_obj(o:&Object,c:&Camera)->String{
+    use std::fmt::Write;
+    let sub=|a:V,b:V|->V{std::array::from_fn(|i|a[i]-b[i])};
+    let cross=|a:V,b:V|->[f64;3]{[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]};
+    let norm=|a:V|->V{let n=a.iter().map(|x|x*x).sum::<f64>().sqrt();a.map(|x|x/n)};
+    let (r,u,n)=if o.asset.kind=="billboard"{
+        let f=norm(sub(c.target,c.eye));let r=norm(cross(f,c.up));let u=cross(r,f);
+        let t=o.yaw.to_radians();let(si,co)=t.sin_cos();
+        (std::array::from_fn(|i|r[i]*co+u[i]*si),std::array::from_fn(|i|u[i]*co-r[i]*si),f.map(|v|-v))
+    }else{
+        let t=o.yaw.to_radians();let(si,co)=t.sin_cos();
+        ([co,si,0.],[0.,0.,1.],[si,-co,0.])
+    };
+    let [w,d,h]:V=std::array::from_fn(|i|o.asset.size[i]*o.scale[i]);
+    let mut out=String::from("# up: Z\n# RefStudio opaque 2.5D card\n");
+    // right × up = outward front normal. Back ring is reversed.
+    for z in [-d/2.,d/2.]{
+        for (x,y) in [(-w/2.,0.),(w/2.,0.),(w/2.,h),(-w/2.,h)]{
+            let p:V=std::array::from_fn(|i|o.pos[i]+r[i]*x+u[i]*y+n[i]*z);
+            writeln!(out,"v {:.9} {:.9} {:.9}",p[0],p[1],p[2]).unwrap();
+        }
+    }
+    out.push_str("f 4 3 2 1\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n");
+    out
 }
 fn default_seed()->u32 {42}
 fn modify(s:&mut Scene, selector:&str, mut f:impl FnMut(&mut Object)->mlua::Result<()>) -> mlua::Result<()> {
@@ -351,6 +390,15 @@ mod tests{
         assert!(patch(&a,&c,r#"layer("bad","rect",0,0,2,1,1,1,1,1,0)"#).is_err());
         assert!(patch(&a,&c,r#"layer("base","rect",0,0,1,1,1,1,1,1,0)"#).is_err());
         assert!(patch(&b,&c,r#"unlayer("sun")"#).unwrap().layers.len()==1);
+    }
+    #[test]fn cards_follow_saved_camera_only_when_requested(){
+        let c=catalog().unwrap();
+        let a=patch(&Scene::new(&c),&c,r#"add("plane.01","panel",0,0,0);add("billboard.01","card",0,1,0);cam(0,-5,2,0,0,1,5)"#).unwrap();
+        let b=patch(&a,&c,r#"cam(5,0,2,0,0,1,5)"#).unwrap();
+        assert_eq!(a.objects,b.objects);
+        assert_eq!(card_obj(&a.objects["panel"],&a.camera),card_obj(&b.objects["panel"],&b.camera));
+        assert_ne!(card_obj(&a.objects["card"],&a.camera),card_obj(&b.objects["card"],&b.camera));
+        assert!(patch(&a,&c,r#"scale("card",1,10,1)"#).is_err());
     }
     #[test]fn deterministic_source(){let c=catalog().unwrap();let code=r#"for i=1,3 do add("mnt.01","m"..i,i*2,4,0) end"#;
         let a=patch(&Scene::new(&c),&c,code).unwrap();let b=patch(&Scene::new(&c),&c,code).unwrap();assert_eq!(a,b);assert_eq!(a.source(),b.source());}

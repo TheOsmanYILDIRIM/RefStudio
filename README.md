@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: 0c19f55 CI ve ağsız VM birleşik Lua sahne/dağ düzenleme doğrulaması başarılı. Kamera sabit parametrik 2D katman komutları eklendi; CI bekliyor. Tam v0.1 açık.
+Durum: e91b5a8 CI ve ağsız VM kamera-sabit katman doğrulaması başarılı. Katman kontur düzeltmesi ve dünya uzayı opak 2.5D kart prototipi eklendi; CI bekliyor. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
@@ -48,5 +48,8 @@ ref passes low-out/scene.sculta low-out/camera.json low-passes
 ```
 `add("human.f01","f1",x,y,z)`, `pose("f1",3)`, `look("f1",x,y,z)`, `lean("f1",0.3)`; move/yaw/color/uniform scale aynı kayıt üzerinde. Rig kaynakları henüz açıkça CLI'ya verilir, snapshot'a gömülmez. Actor ID alfanümerik, bakış dünya koordinatı, frame insan 0–15/hayvan 0–23; 16 aktör sınırı. Birleşik pose raster 2048px ile sınırlı; scene.sculta ve kamera üzerinden daha büyük beauty render ayrı alınır. Kamera sabit 2D katman/billboard sonraki açık iş.
 
-### Kamera sabit 2D katman (CI bekliyor)
+### Kamera sabit 2D katman (CI ve VM doğrulandı)
 `ref patch scene.json 1 examples/baroque-layers.lua layered.json`, ardından render-scene. `layer(id, "rect"|"ellipse", x,y,w,h,r,g,b,a,order)` normalleştirilmiş 0–1 üst-sol koordinatları ve RGBA, negatif sıra 3D arkasında, sıfır veya pozitif önde. `unlayer(id)` kaldırır. Clipen transparan raster, ayrı 3D alpha ve PNG composite kullanılır. `beauty.png` ve teknik 3D pass'ler değişmez; `composite.png` katmanlı sonuçtur. Negatif katman varsa boş alan transparan kalır; opak zemin için tam ekran rect kullan. Yalnız kamera-sabit rect/ellipse; SVG kaynak katmanı ve dünya uzayı billboard henüz açık. 2048px katman raster sınırı.
+
+### Dünya uzayı 2.5D kartlar (CI bekliyor)
+`add("plane.01","panel",x,y,z)` sabit dikey düzlem, `add("billboard.01","card",x,y,z)` kayıtlı ortografik kameraya bakan kart. Alt kenar merkezi konum, scale X genişlik/Y kalınlık/Z yükseklik, yaw düzlemde dünya Z dönüşü veya billboard için ekran içi roll. Kapalı ince opak geometri; depth, mask, normal ve ID gerçek rasterizer'dan gelir. Debug görüşleri kartı yeniden yönlendirmez. Henüz SVG/PNG dokulu veya alfa kesimli sprite değil. Örnek `examples/cards.lua`, kamera değişimi `examples/cards-camera.lua`.

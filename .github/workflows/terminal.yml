@@ -258,6 +258,24 @@ jobs:
               assert struct.unpack('>II',data[16:24])==(540,1200) and data[25]==6,name
           assert (p/'composite.png').read_bytes()!=(p/'beauty.png').read_bytes()
           PY
+          bin/ref new examples/cards.lua evidence/cards.json
+          bin/ref patch evidence/cards.json 1 examples/cards-camera.lua evidence/cards-rotated.json
+          bin/ref render-scene evidence/cards.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/cards
+          bin/ref render-scene evidence/cards-rotated.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/cards-rotated
+          bin/ref views evidence/cards/scene.sculta evidence/cards/views
+          bin/ref passes evidence/cards/scene.sculta evidence/cards/camera.json evidence/cards/passes
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          a,b=[json.loads(Path('evidence/'+n+'.json').read_text()) for n in ['cards','cards-rotated']]
+          assert a['objects']==b['objects'] and a['layers']==b['layers'] and a['camera']!=b['camera']
+          x,y=[Path('evidence/'+n) for n in ['cards','cards-rotated']]
+          # BTreeMap order: card, occluder, panel.
+          assert (x/'geometry.sculta.card_0.obj').read_bytes()!=(y/'geometry.sculta.card_0.obj').read_bytes()
+          assert (x/'geometry.sculta.card_2.obj').read_bytes()==(y/'geometry.sculta.card_2.obj').read_bytes()
+          ids=json.loads((x/'passes/object-id.json').read_text())
+          assert {p['name'] for p in ids['parts']}=={'rsobj_'+k.encode().hex() for k in a['objects']}
+          PY
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()

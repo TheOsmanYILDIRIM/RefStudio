@@ -1,0 +1,11 @@
+-- Dedicated 2.5D test. The card follows output camera; the panel has fixed yaw.
+box("occluder",.65,.65,1.2)
+move("occluder",0,-.7,0)
+add("plane.01","panel",-1.05,1,0)
+scale("panel",1.1,1,1.6)
+yaw("panel",30)
+add("billboard.01","card",1.05,1,0)
+scale("card",1.1,1,1.6)
+cam(0,-6,2.2,0,0,1,6)
+ratio(540,1200)
+layer("paper","rect",0,0,1,1,.94,.90,.81,1,-10)
