@@ -1,0 +1,4 @@
+# A deliberately asymmetric, multi-object geometry fixture.
+pedestal = box(2,1,0.25) | move(0,0,0.125) | color(0.72,0.65,0.52)
+orb = sphere(0.4, segs=24) | move(-0.5,0,0.65) | color(0.55,0.10,0.14)
+peak = cone(0.36,0.02,1.2, segs=12) | move(0.6,0,0.25) | color(0.15,0.38,0.30)

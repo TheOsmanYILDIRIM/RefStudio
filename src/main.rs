@@ -1,0 +1,83 @@
+use std::{env, fs, io, path::{Path, PathBuf}, process::{Command, ExitCode}};
+
+fn engine(name: &str) -> PathBuf {
+    let key = format!("REFSTUDIO_{}", name.to_ascii_uppercase());
+    if let Some(p) = env::var_os(key) { return p.into(); }
+    if let Ok(exe) = env::current_exe() {
+        let sibling = exe.with_file_name(format!("{name}{}", env::consts::EXE_SUFFIX));
+        if sibling.is_file() { return sibling; }
+    }
+    PathBuf::from(name)
+}
+fn run(name: &str, args: &[&Path]) -> Result<(), String> {
+    let path = engine(name);
+    let status = Command::new(&path).args(args).status()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if !status.success() { return Err(format!("{name} exited {status}")); }
+    Ok(())
+}
+fn render(scene: &Path, camera: &Path, output: &Path) -> Result<(), String> {
+    run("sculta", &[Path::new("render"), Path::new("--scene"), Path::new("--camera"), camera, Path::new("--out"), output, scene])?;
+    let (w,h) = png_size(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    println!("rendered {w}x{h} {}", output.display());
+    Ok(())
+}
+fn png_size(path: &Path) -> io::Result<(u32,u32)> {
+    use std::io::Read;
+    let mut header = [0; 24];
+    fs::File::open(path)?.read_exact(&mut header)?;
+    png_header(&header).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid PNG header"))
+}
+fn png_header(b: &[u8]) -> Option<(u32,u32)> {
+    if b.len() < 24 || &b[..8] != b"\x89PNG\r\n\x1a\n" || &b[12..16] != b"IHDR" { return None; }
+    let w = u32::from_be_bytes(b[16..20].try_into().ok()?);
+    let h = u32::from_be_bytes(b[20..24].try_into().ok()?);
+    (w > 0 && h > 0).then_some((w,h))
+}
+fn export(scene: &Path, output: &Path) -> Result<(), String> {
+    run("sculta", &[Path::new("eval"), Path::new("--scene"), Path::new("--out"), output, scene])
+}
+fn execute(args: &[String]) -> Result<(), String> {
+    let p = |i: usize| Path::new(&args[i]);
+    match args.first().map(String::as_str) {
+        Some("render") if args.len() == 4 => render(p(1),p(2),p(3)),
+        Some("export") if args.len() == 3 => export(p(1),p(2)),
+        Some("inspect") if args.len() == 2 => run("sculta", &[Path::new("eval"), Path::new("--scene"), Path::new("--json"), p(1)]),
+        Some("views") if args.len() == 3 => {
+            fs::create_dir_all(p(2)).map_err(|e| e.to_string())?;
+            for view in ["front","right","top","iso"] {
+                let out=p(2).join(format!("{view}.png"));
+                run("sculta", &[Path::new("render"), Path::new("--scene"), Path::new("--view"), Path::new(view), Path::new("--size"), Path::new("640"), Path::new("--out"), &out, p(1)])?;
+                png_size(&out).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        },
+        Some("jolt") if args.len() == 3 => {
+            run("jolteon", &[Path::new("eval"),p(1),Path::new("--backend"),Path::new("cpu"),Path::new("--out"),p(2)])?;
+            png_size(p(2)).map_err(|e| e.to_string())?; Ok(())
+        },
+        Some("doctor") if args.len() == 1 => {
+            run("sculta", &[Path::new("--version")])?;
+            run("jolteon", &[Path::new("--help")])
+        },
+        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor"); Ok(()) },
+        _ => Err("invalid arguments; run ref --help".into())
+    }
+}
+fn main() -> ExitCode {
+    match execute(&env::args().skip(1).collect::<Vec<_>>()) {
+        Ok(())=>ExitCode::SUCCESS, Err(e)=>{eprintln!("ref: {e}");ExitCode::FAILURE}
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn header_checks_dimensions() {
+        let mut b = *b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x02\x1c\x00\x00\x04\xb0";
+        assert_eq!(png_header(&b), Some((540,1200)));
+        b[0]=0;
+        assert_eq!(png_header(&b),None);
+        assert_eq!(png_header(&b[..8]),None);
+    }
+    #[test] fn bad_arguments_fail() { assert!(execute(&["render".into()]).is_err()); }
+}

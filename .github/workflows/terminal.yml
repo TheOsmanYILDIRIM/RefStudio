@@ -1,0 +1,70 @@
+name: Terminal package
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: wrong-nebula/sculta
+          ref: 36d0cfe89252ebdfd3bd8918f3783af2e897d275
+          path: .upstream/sculta
+      - uses: actions/checkout@v4
+        with:
+          repository: wrong-nebula/jolteon
+          ref: 69f0825a118a519257e09b38261cd80d39f4ec34
+          path: .upstream/jolteon
+      - name: Build pinned CPU engines and Rust CLI
+        run: |
+          rustc --version
+          cargo test --locked
+          cargo build --locked --release
+          cargo build --locked --release --manifest-path .upstream/sculta/Cargo.toml -p sculta-cli
+          cargo build --locked --release --manifest-path .upstream/jolteon/Cargo.toml --bin jolteon
+          mkdir -p dist/bin dist/examples dist/evidence dist/licenses
+          cp target/release/ref dist/bin/
+          cp .upstream/sculta/target/release/sculta .upstream/jolteon/target/release/jolteon dist/bin/
+          cp examples/* dist/examples/
+          cp LICENSE dist/licenses/refstudio.txt
+          cp .upstream/sculta/LICENSE dist/licenses/sculta.txt
+          cp .upstream/jolteon/LICENSE dist/licenses/jolteon.txt
+          cp README.md UPSTREAM.md dist/
+          git rev-parse HEAD > dist/REVISION
+      - name: Exercise offline-style packaged CLI
+        run: |
+          cd dist
+          bin/ref inspect examples/smoke.sculta > evidence/smoke-observation.json
+          bin/ref export examples/smoke.sculta evidence/smoke.glb
+          bin/ref render examples/smoke.sculta examples/camera.json evidence/smoke.png
+          bin/ref views examples/smoke.sculta evidence/smoke-views
+          bin/ref jolt examples/smoke.jolt evidence/jolteon.png
+          bin/jolteon render evidence/smoke.glb --mode fast --backend cpu --res 540x1200 --out evidence/interop.png
+          cp examples/baroque-camera.json evidence/camera-before.json
+          bin/ref render examples/baroque.sculta examples/baroque-camera.json evidence/baroque.png
+          bin/ref views examples/baroque.sculta evidence/baroque-views
+          bin/ref render examples/baroque.sculta examples/baroque-camera.json evidence/baroque-repeat.png
+          cmp examples/baroque-camera.json evidence/camera-before.json
+          cmp evidence/baroque.png evidence/baroque-repeat.png
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          for n in ['smoke','jolteon','interop','baroque','baroque-repeat']:
+              b=Path('evidence/'+n+'.png').read_bytes()
+              assert b[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',b[16:24])==(540,1200),n
+          PY
+          sha256sum bin/* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: refstudio-linux-x64
+          path: dist/
+          if-no-files-found: warn
