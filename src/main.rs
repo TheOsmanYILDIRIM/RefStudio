@@ -1,3 +1,4 @@
+mod scene;
 use std::{env, fs, io, path::{Path, PathBuf}, process::{Command, ExitCode}};
 
 fn engine(name: &str) -> PathBuf {
@@ -56,11 +57,12 @@ fn execute(args: &[String]) -> Result<(), String> {
             run("jolteon", &[Path::new("eval"),p(1),Path::new("--backend"),Path::new("cpu"),Path::new("--out"),p(2)])?;
             png_size(p(2)).map_err(|e| e.to_string())?; Ok(())
         },
+        Some("new" | "patch" | "emit" | "summary" | "catalog") => scene::command(args),
         Some("doctor") if args.len() == 1 => {
             run("sculta", &[Path::new("--version")])?;
             run("jolteon", &[Path::new("--help")])
         },
-        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor"); Ok(()) },
+        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor\nref new SCRIPT.lua OUT.json\nref patch IN.json EXPECTED_REV SCRIPT.lua OUT.json\nref emit IN.json OUT.sculta CAMERA.json\nref summary IN.json\nref catalog [ID]"); Ok(()) },
         _ => Err("invalid arguments; run ref --help".into())
     }
 }

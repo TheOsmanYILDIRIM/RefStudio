@@ -26,6 +26,7 @@ jobs:
       - name: Build pinned CPU engines and Rust CLI
         run: |
           rustc --version
+          if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
           cargo test --locked
           cargo build --locked --release
           cargo build --locked --release --manifest-path .upstream/sculta/Cargo.toml -p sculta-cli
@@ -37,7 +38,8 @@ jobs:
           cp LICENSE dist/licenses/refstudio.txt
           cp .upstream/sculta/LICENSE dist/licenses/sculta.txt
           cp .upstream/jolteon/LICENSE dist/licenses/jolteon.txt
-          cp README.md UPSTREAM.md dist/
+          cp README.md UPSTREAM.md Cargo.lock dist/
+          cp -r library dist/
           git rev-parse HEAD > dist/REVISION
       - name: Exercise offline-style packaged CLI
         run: |
@@ -60,6 +62,26 @@ jobs:
           for n in ['smoke','jolteon','interop','baroque','baroque-repeat']:
               b=Path('evidence/'+n+'.png').read_bytes()
               assert b[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',b[16:24])==(540,1200),n
+          PY
+          bin/ref new examples/mountains.lua evidence/mountains.json
+          bin/ref patch evidence/mountains.json 1 examples/lower.lua evidence/lower.json
+          bin/ref emit evidence/mountains.json evidence/mountains.sculta evidence/mountains-camera.json
+          bin/ref emit evidence/lower.json evidence/lower.sculta evidence/lower-camera.json
+          cmp evidence/mountains-camera.json evidence/lower-camera.json
+          bin/ref render evidence/mountains.sculta evidence/mountains-camera.json evidence/mountains.png
+          bin/ref render evidence/lower.sculta evidence/lower-camera.json evidence/lower.png
+          if bin/ref patch evidence/mountains.json 1 examples/bad.lua evidence/invalid.json; then exit 1; fi
+          test ! -e evidence/invalid.json
+          if bin/ref patch evidence/mountains.json 0 examples/lower.lua evidence/stale.json; then exit 1; fi
+          test ! -e evidence/stale.json
+          python3 - <<'PY'
+          import json
+          a=json.load(open('evidence/mountains.json'))
+          b=json.load(open('evidence/lower.json'))
+          assert a['camera']==b['camera'] and a['objects']['marker']==b['objects']['marker']
+          assert a['revision']==1 and b['revision']==2
+          for k in ['mount1','mount2']:
+              assert b['objects'][k]['scale'][2]==a['objects'][k]['scale'][2]/2
           PY
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
