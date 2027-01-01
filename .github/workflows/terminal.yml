@@ -133,6 +133,27 @@ jobs:
               if name=='walk': assert g.get('skins'), name
               assert not Path(f'examples/evidence/{name}-rig').exists(), name
           PY
+          bin/ref pose evidence/walk-rig/rig.glb examples/pose-camera.json 3 evidence/walk-pose
+          bin/ref pose evidence/walk-rig/rig.glb examples/pose-camera.json 8 evidence/walk-pose-next
+          bin/ref pose evidence/walk-rig/rig.glb examples/pose-side.json 3 evidence/walk-pose-side
+          bin/ref pose evidence/wolf-rig/rig.glb examples/pose-camera.json 3 evidence/wolf-pose
+          if bin/ref pose evidence/walk-rig/rig.glb examples/pose-camera.json 999 evidence/invalid-pose; then exit 1; fi
+          test ! -e evidence/invalid-pose
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          a=json.loads(Path('evidence/walk-pose/pose.json').read_text())
+          b=json.loads(Path('evidence/walk-pose-next/pose.json').read_text())
+          c=json.loads(Path('evidence/walk-pose-side/pose.json').read_text())
+          d=json.loads(Path('evidence/wolf-pose/pose.json').read_text())
+          assert len(a['people'][0]['pose_keypoints_2d'])==75
+          assert len(a['refstudio']['joints'])==16
+          assert sum(a['people'][0]['pose_keypoints_2d'][2::3])>=10
+          assert a['refstudio']['joints']!=b['refstudio']['joints']
+          assert [j['world_z_up_m'] for j in a['refstudio']['joints']]==[j['world_z_up_m'] for j in c['refstudio']['joints']]
+          assert a['people']!=c['people']
+          assert not d['people'] and len(d['refstudio']['joints'])==15
+          PY
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
