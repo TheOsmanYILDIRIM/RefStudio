@@ -544,7 +544,7 @@ mod tests{
     #[test]fn svg_layers_are_safe_and_transactional(){
         let c=catalog().unwrap();
         let a=patch(&Scene::new(&c),&c,r#"box("base",1,1,1)"#).unwrap();
-        let b=patch(&a,&c,r#"svg_layer("leaf",[[<svg viewBox="0 0 100 100"><path d="M 10 90 L 50 10 L 90 90 Z" fill="#476c58"/></svg>]],.1,.1,.2,.1,2)"#).unwrap();
+        let b=patch(&a,&c,r##"svg_layer("leaf",[[<svg viewBox="0 0 100 100"><path d="M 10 90 L 50 10 L 90 90 Z" fill="#476c58"/></svg>]],.1,.1,.2,.1,2)"##).unwrap();
         assert_eq!(a.objects,b.objects);assert_eq!(a.camera,b.camera);
         assert!(patch(&a,&c,r#"svg_layer("bad",[[<svg viewBox="0 0 100 100"><image href="file:///etc/passwd"/></svg>]],0,0,1,1,0)"#).is_err());
         assert_eq!(patch(&b,&c,r#"unlayer("leaf")"#).unwrap().layers.len(),0);
