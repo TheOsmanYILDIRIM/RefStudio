@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: 11c67e0 CI ve ağsız VM Lua snapshot/patch doğrulaması geçti. RootCause Rust crate entegrasyonu ve gerçek erozyonlu dağlar için yeni CI bekleniyor. Tam v0.1 açık.
+Durum: fa6e434 CI ve ağsız VM RootCause doğrulaması geçti; seedli iki dağ ve kamera koruyan yarı yükseklik görsel olarak kontrol edildi. Örnek kamera kadrajı düzeltildi. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
@@ -20,6 +20,6 @@ ref patch scene.json 1 examples/lower.lua lower.json
 ref emit lower.json lower.sculta camera.json
 ref render lower.sculta camera.json lower.png
 ```
-Z-up metre. JSON iç snapshot; kullanıcı kısa Lua yazar. Yeni snapshot oluşturulur, eskisi korunur (geri alma = önceki dosya). Katalog varsayılan gömülü, REFSTUDIO_LIBRARY ile yerel doğrulanmış katalog dizini seçilebilir. mnt.01/02 basit Sculta proxy; mnt.ridge01 RootCause erozyonlu parametrik dağ (yeni CI bekleniyor). seed(id, sayı) ile varyasyon, param/scale ile boyut. SVG, rig, pass, 4K ve uzak kütüphane güncellemesi sonraki adımlar. Lua sandbox kaynak sınırları uygulanır; yalnız metin kabul edilir.
+Z-up metre. JSON iç snapshot; kullanıcı kısa Lua yazar. Yeni snapshot oluşturulur, eskisi korunur (geri alma = önceki dosya). Katalog varsayılan gömülü, REFSTUDIO_LIBRARY ile yerel doğrulanmış katalog dizini seçilebilir. mnt.01/02 basit Sculta proxy; mnt.ridge01 RootCause erozyonlu parametrik dağ (CI ve VM doğrulandı). seed(id, sayı) ile varyasyon, param/scale ile boyut. SVG, rig, pass, 4K ve uzak kütüphane güncellemesi sonraki adımlar. Lua sandbox kaynak sınırları uygulanır; yalnız metin kabul edilir.
 
 RootCause örneği: `ref new examples/ridges.lua ridges.json`, ardından `ref emit ridges.json ridges.sculta camera.json` ve `ref render ridges.sculta camera.json ridges.png`. Oluşan OBJ'ler yalnız türetilmiş önbellektir; kaynak snapshot seed ve parametrelerdir. OBJ'ler .sculta dosyasının yanında taşınır.
