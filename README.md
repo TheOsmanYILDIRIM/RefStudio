@@ -10,4 +10,4 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: gereksinimler kaydediliyor; henüz çalışır CLI, entegrasyon, render veya APK yok. Yerel VM'de GitHub DNS erişimi ve Rust araç zinciri bulunmadı (2027-01-01); sonraki uygulamada erişim sağlanırsa VM testi, aksi halde GitHub Actions ile derleme/test ve indirilebilir görsel artefakt doğrulaması yapılır. CI testi gerçek telefon testi değildir.
+Durum: Rust bootstrap CLI ve iki pinli motor ilk Actions derlemesinden çıktı; paket VM'de ağsız çalıştırıldı. İlk CI kadraj taşması nedeniyle başarısız; düzeltme VM'de strict PASS, yeni CI henüz doğrulanmadı. Barok ilk proxy görüntüleri incelendi. Tam v0.1, Lua, rig ve referans pass'leri henüz açık.
