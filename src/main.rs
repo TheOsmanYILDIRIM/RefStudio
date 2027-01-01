@@ -1,4 +1,5 @@
 mod scene;
+mod terrain;
 use std::{env, fs, io, path::{Path, PathBuf}, process::{Command, ExitCode}};
 
 fn engine(name: &str) -> PathBuf {
@@ -17,8 +18,25 @@ fn run(name: &str, args: &[&Path]) -> Result<(), String> {
     if !status.success() { return Err(format!("{name} exited {status}")); }
     Ok(())
 }
+// Sculta resolves asset paths relative to the process working directory.
+// Resolve the scene and all CLI paths against the caller before changing cwd.
+fn run_scene(scene:&Path, args:&[&Path])->Result<(),String> {
+    let scene=fs::canonicalize(scene).map_err(|e|e.to_string())?;
+    let cwd=env::current_dir().map_err(|e|e.to_string())?;
+    let mut argv=Vec::new();
+    let mut path_arg=false;
+    for arg in args {
+        let p=if path_arg {cwd.join(arg)} else {arg.to_path_buf()};
+        path_arg=*arg==Path::new("--camera")||*arg==Path::new("--out");
+        argv.push(p);
+    }
+    let exe=engine("sculta");
+    let exe=if exe.components().count()>1 && exe.is_relative(){cwd.join(exe)}else{exe};
+    let status=Command::new(&exe).args(argv).arg(&scene).current_dir(scene.parent().ok_or("no scene directory")?).status().map_err(|e|e.to_string())?;
+    if status.success(){Ok(())}else{Err(format!("sculta exited {status}"))}
+}
 fn render(scene: &Path, camera: &Path, output: &Path) -> Result<(), String> {
-    run("sculta", &[Path::new("render"), Path::new("--scene"), Path::new("--camera"), camera, Path::new("--out"), output, scene])?;
+    run_scene(scene, &[Path::new("render"), Path::new("--scene"), Path::new("--camera"), camera, Path::new("--out"), output])?;
     let (w,h) = png_size(output).map_err(|e| format!("{}: {e}", output.display()))?;
     println!("rendered {w}x{h} {}", output.display());
     Ok(())
@@ -36,19 +54,19 @@ fn png_header(b: &[u8]) -> Option<(u32,u32)> {
     (w > 0 && h > 0).then_some((w,h))
 }
 fn export(scene: &Path, output: &Path) -> Result<(), String> {
-    run("sculta", &[Path::new("eval"), Path::new("--scene"), Path::new("--out"), output, scene])
+    run_scene(scene, &[Path::new("eval"), Path::new("--scene"), Path::new("--out"), output])
 }
 fn execute(args: &[String]) -> Result<(), String> {
     let p = |i: usize| Path::new(&args[i]);
     match args.first().map(String::as_str) {
         Some("render") if args.len() == 4 => render(p(1),p(2),p(3)),
         Some("export") if args.len() == 3 => export(p(1),p(2)),
-        Some("inspect") if args.len() == 2 => run("sculta", &[Path::new("eval"), Path::new("--scene"), Path::new("--json"), p(1)]),
+        Some("inspect") if args.len() == 2 => run_scene(p(1), &[Path::new("eval"), Path::new("--scene"), Path::new("--json")]),
         Some("views") if args.len() == 3 => {
             fs::create_dir_all(p(2)).map_err(|e| e.to_string())?;
             for view in ["front","right","top","iso"] {
                 let out=p(2).join(format!("{view}.png"));
-                run("sculta", &[Path::new("render"), Path::new("--scene"), Path::new("--view"), Path::new(view), Path::new("--size"), Path::new("640"), Path::new("--out"), &out, p(1)])?;
+                run_scene(p(1), &[Path::new("render"), Path::new("--scene"), Path::new("--view"), Path::new(view), Path::new("--size"), Path::new("640"), Path::new("--out"), &out])?;
                 png_size(&out).map_err(|e| e.to_string())?;
             }
             Ok(())

@@ -83,6 +83,17 @@ jobs:
           for k in ['mount1','mount2']:
               assert b['objects'][k]['scale'][2]==a['objects'][k]['scale'][2]/2
           PY
+          bin/ref new examples/ridges.lua evidence/ridges.json
+          bin/ref patch evidence/ridges.json 1 examples/lower.lua evidence/ridges-low.json
+          bin/ref emit evidence/ridges.json evidence/ridges.sculta evidence/ridges-camera.json
+          bin/ref emit evidence/ridges-low.json evidence/ridges-low.sculta evidence/ridges-low-camera.json
+          cmp evidence/ridges-camera.json evidence/ridges-low-camera.json
+          cmp evidence/ridges.sculta.terrain_1.obj evidence/ridges-low.sculta.terrain_1.obj
+          cmp evidence/ridges.sculta.terrain_2.obj evidence/ridges-low.sculta.terrain_2.obj
+          bin/ref render evidence/ridges.sculta evidence/ridges-camera.json evidence/ridges.png
+          bin/ref render evidence/ridges-low.sculta evidence/ridges-low-camera.json evidence/ridges-low.png
+          bin/ref views evidence/ridges.sculta evidence/ridges-views
+          bin/ref export evidence/ridges.sculta evidence/ridges.glb
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()

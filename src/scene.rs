@@ -19,7 +19,7 @@ fn read(p: &Path) -> Res<String> {
 #[serde(deny_unknown_fields)]
 struct Asset { label: String, kind: String, size: V, color: V }
 impl Asset {
-    fn check(&self) -> bool { matches!(self.kind.as_str(),"box"|"sphere"|"cone") && positive(self.size) && rgb(self.color) && self.label.len()<=128 }
+    fn check(&self) -> bool { matches!(self.kind.as_str(),"box"|"sphere"|"cone"|"ridge") && positive(self.size) && rgb(self.color) && self.label.len()<=128 }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +50,7 @@ impl Camera {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Object { asset_id:String, asset:Asset, pos:V, scale:V, yaw:f64, color:V }
+struct Object { asset_id:String, asset:Asset, pos:V, scale:V, yaw:f64, color:V, #[serde(default = "default_seed")] seed:u32 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Scene { schema:u32, revision:u32, catalog:String, camera:Camera, objects:BTreeMap<String,Object> }
@@ -68,6 +68,7 @@ impl Scene {
         for (i,o) in self.objects.values().enumerate() {
             let s:V=std::array::from_fn(|i|o.scale[i]*o.asset.size[i]);
             let shape= match o.asset.kind.as_str() {
+                "ridge"=>format!("load(\"terrain_{i}.obj\") | scale({},{},{}) | move(0,0,{})",s[0],s[1],s[2],-s[2]/2.),
                 "box"=>format!("box({},{},{})",s[0],s[1],s[2]),
                 "sphere"=>format!("sphere(0.5,segs=20) | scale({},{},{})",s[0],s[1],s[2]),
                 _=>format!("cone(0.5,0.02,1,segs=16) | scale({},{},{})",s[0],s[1],s[2])
@@ -76,7 +77,28 @@ impl Scene {
         }
         out
     }
+    fn emit(&self, script:&Path, camera:&Path)->Res<()> {
+        if script==camera || script.exists() || camera.exists() {return Err("output paths must be new and distinct".into());}
+        let parent=script.parent().unwrap_or(Path::new("."));
+        let file=script.file_name().and_then(|s|s.to_str()).ok_or("invalid scene filename")?;
+        if !file.bytes().all(|c|c.is_ascii_alphanumeric()||b"._-".contains(&c)) {return Err("scene filename must use ASCII letters, digits, dot, underscore or hyphen".into());}
+        let mut src=self.source();
+        let mut pending=Vec::new();
+        for (i,o) in self.objects.values().enumerate(){
+            if o.asset.kind=="ridge"{
+                let name=format!("{file}.terrain_{i}.obj");
+                let path=parent.join(&name);
+                if path.exists(){return Err(format!("output exists: {}",path.display()));}
+                src=src.replace(&format!("\"terrain_{i}.obj\""),&format!("\"{name}\""));
+                pending.push((path,crate::terrain::ridge_obj(o.seed)?));
+            }
+        }
+        for (path,bytes) in pending {save_new(&path,bytes.as_bytes())?;}
+        save_new(script,src.as_bytes())?;
+        save_new(camera,&json(&self.camera)?)
+    }
 }
+fn default_seed()->u32 {42}
 fn modify(s:&mut Scene, selector:&str, mut f:impl FnMut(&mut Object)->mlua::Result<()>) -> mlua::Result<()> {
     let mut n=0;
     for (key,o) in &mut s.objects {
@@ -108,7 +130,7 @@ fn patch(s:&Scene,c:&Catalog,code:&str)->Res<Scene> {
             let asset=assets.get(&asset_id).ok_or_else(||err(format!("unknown asset {asset_id}")))?.clone();
             let mut s=st.borrow_mut();
             if !id(&key)||s.objects.contains_key(&key)||s.objects.len()>=LIMIT||!valid([x,y,z]) {return Err(err("invalid or duplicate object ID/position"));}
-            s.objects.insert(key,Object{asset_id,color:asset.color,asset,pos:[x,y,z],scale:[1.;3],yaw:0.});Ok(())
+            s.objects.insert(key,Object{asset_id,color:asset.color,asset,pos:[x,y,z],scale:[1.;3],yaw:0.,seed:default_seed()});Ok(())
         })?)?;
         for (name,kind) in [("box","box"),("sphere","sphere"),("cone","cone")] {
             let st=state.clone();
@@ -116,7 +138,7 @@ fn patch(s:&Scene,c:&Catalog,code:&str)->Res<Scene> {
                 let size=[x,y,z];let mut s=st.borrow_mut();
                 if !id(&key)||s.objects.contains_key(&key)||s.objects.len()>=LIMIT||!positive(size){return Err(err("invalid primitive"));}
                 let asset=Asset{label:kind.into(),kind:kind.into(),size,color:[0.7;3]};
-                s.objects.insert(key,Object{asset_id:format!("primitive.{kind}"),color:asset.color,asset,pos:[0.;3],scale:[1.;3],yaw:0.});Ok(())
+                s.objects.insert(key,Object{asset_id:format!("primitive.{kind}"),color:asset.color,asset,pos:[0.;3],scale:[1.;3],yaw:0.,seed:default_seed()});Ok(())
             })?)?;
         }
         for name in ["move","scale","color"] {
@@ -136,6 +158,8 @@ fn patch(s:&Scene,c:&Catalog,code:&str)->Res<Scene> {
             if !value.is_finite()||!(0.001..=10000.).contains(&value){return Err(err("invalid parameter"));}
             modify(&mut st.borrow_mut(),&key,|o|{o.scale[axis]=value/o.asset.size[axis];Ok(())})
         })?)?;
+        let st=state.clone();
+        g.set("seed",lua.create_function(move |_,(key,value):(String,u32)|modify(&mut st.borrow_mut(),&key,|o|{o.seed=value;Ok(())}))?)?;
         let st=state.clone();
         g.set("yaw",lua.create_function(move |_,(key,v):(String,f64)|modify(&mut st.borrow_mut(),&key,|o|{o.yaw=v;Ok(())}))?)?;
         let st=state.clone();
@@ -171,8 +195,8 @@ pub fn command(args:&[String])->Res<()> {
     match (args.first().map(String::as_str),args.len()){
         (Some("new"),3)=>{let c=catalog()?;let s=patch(&Scene::new(&c),&c,&read(p(1))?)?;save_new(p(2),&json(&s)?)}
         (Some("patch"),5)=>{let s=load(p(1))?;let rev=args[2].parse::<u32>().map_err(|_|"expected numeric revision")?;if s.revision!=rev{return Err("stale revision".into());}let next=patch(&s,&catalog()?,&read(p(3))?)?;save_new(p(4),&json(&next)?)}
-        (Some("emit"),4)=>{let s=load(p(1))?;if p(2)==p(3){return Err("output paths must differ".into());}save_new(p(2),s.source().as_bytes())?;save_new(p(3),&json(&s.camera)?)}
-        (Some("summary"),2)=>{let s=load(p(1))?;println!("rev={} catalog={} camera={}x{}",s.revision,s.catalog,s.camera.width,s.camera.height);for (k,o) in s.objects{println!("{k} {} pos={:?} scale={:?} yaw={}",o.asset_id,o.pos,o.scale,o.yaw);}Ok(())}
+        (Some("emit"),4)=>{let s=load(p(1))?;s.emit(p(2),p(3))}
+        (Some("summary"),2)=>{let s=load(p(1))?;println!("rev={} catalog={} camera={}x{}",s.revision,s.catalog,s.camera.width,s.camera.height);for (k,o) in s.objects{println!("{k} {} pos={:?} scale={:?} yaw={} seed={}",o.asset_id,o.pos,o.scale,o.yaw,o.seed);}Ok(())}
         (Some("catalog"),1)=>{for (k,a) in catalog()?.assets{println!("{k} {}",a.label);}Ok(())}
         (Some("catalog"),2)=>{let c=catalog()?;let a=c.assets.get(&args[1]).ok_or("unknown asset")?;println!("{}",String::from_utf8(json(a)?).map_err(|e|e.to_string())?);Ok(())}
         _=>Err("invalid scene command; ref --help".into())

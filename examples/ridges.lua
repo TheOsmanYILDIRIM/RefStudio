@@ -1,0 +1,8 @@
+add("mnt.ridge01","mount1",-1.25,4,0)
+seed("mount1",42)
+add("mnt.ridge01","mount2",1.25,5,0)
+seed("mount2",17)
+box("marker",.6,.6,.8)
+move("marker",0,-1,0)
+cam(0,-10,4,0,2,2.5,9)
+ratio(540,1200)

@@ -1,9 +1,75 @@
 {
   "revision": "builtin-1",
   "assets": {
-    "mnt.01": {"label":"Sivri dağ (basit proxy)","kind":"cone","size":[3,3,4],"color":[0.36,0.43,0.37]},
-    "mnt.02": {"label":"Yuvarlak tepe (basit proxy)","kind":"sphere","size":[4,4,2],"color":[0.43,0.5,0.4]},
-    "rock.01": {"label":"Kaya proxy","kind":"sphere","size":[1,0.8,0.7],"color":[0.4,0.38,0.35]},
-    "box.01": {"label":"Kutu","kind":"box","size":[1,1,1],"color":[0.72,0.65,0.52]}
+    "mnt.01": {
+      "label": "Sivri dağ (basit proxy)",
+      "kind": "cone",
+      "size": [
+        3,
+        3,
+        4
+      ],
+      "color": [
+        0.36,
+        0.43,
+        0.37
+      ]
+    },
+    "mnt.02": {
+      "label": "Yuvarlak tepe (basit proxy)",
+      "kind": "sphere",
+      "size": [
+        4,
+        4,
+        2
+      ],
+      "color": [
+        0.43,
+        0.5,
+        0.4
+      ]
+    },
+    "rock.01": {
+      "label": "Kaya proxy",
+      "kind": "sphere",
+      "size": [
+        1,
+        0.8,
+        0.7
+      ],
+      "color": [
+        0.4,
+        0.38,
+        0.35
+      ]
+    },
+    "box.01": {
+      "label": "Kutu",
+      "kind": "box",
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        0.72,
+        0.65,
+        0.52
+      ]
+    },
+    "mnt.ridge01": {
+      "label": "Eroded mountain / RootCause",
+      "kind": "ridge",
+      "size": [
+        3,
+        3,
+        4
+      ],
+      "color": [
+        0.36,
+        0.43,
+        0.37
+      ]
+    }
   }
 }
