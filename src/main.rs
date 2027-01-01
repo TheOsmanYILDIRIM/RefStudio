@@ -4,6 +4,7 @@ mod vector;
 mod rig;
 mod pose;
 mod passes;
+mod svg_layer;
 use std::{env, fs, io, path::{Path, PathBuf}, process::{Command, ExitCode}};
 
 fn engine(name: &str) -> PathBuf {

@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: 727da65 CI ve ağsız VM tam çözünürlük/katalog kurulum doğrulaması başarılı. Pinli GitHub katalog indirme komutu eklendi, yeni CI bekliyor. Tam v0.1 açık.
+Durum: 1be0ea3 CI GitHub katalog indirme ve ağsız VM cache hit doğrulaması başarılı. Kamera sabit SVG katmanı pinli Clipen crate'leriyle kodlandı; CI bekliyor. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
@@ -58,5 +58,8 @@ ref passes low-out/scene.sculta low-out/camera.json low-passes
 Dış kütüphane seçimi artık güvenilir kaynaktan alınan manifest SHA-256 gerektirir: `ref library-check LIB_DIR EXPECTED_SHA256`. `REFSTUDIO_LIBRARY=LIB_DIR REFSTUDIO_LIBRARY_SHA256=EXPECTED_SHA256 ref new script.lua scene.json`. Manifest katalog byte hash'i ve revision doğrular, Lua çalıştırmaz; yeni sahne katalog hash'ini saklar ve farklı katalogla patch reddedilir. Eski snapshot yalnız tüm mevcut asset tanımları eşleşirse yeni hash'e taşınır. Eski sürüm katalog dizinini sakla. Manifest hash'i aynı güvensiz kaynaktan alınırsa imza yerine geçmez; güvenilir GitHub commit/release üzerinden doğrula. Yeni `ref library-install DOWNLOADED_DIR EXPECTED_SHA256 CACHE_DIR` güvenilir GitHub revizyonundan ayrı olarak alınan manifest hash'i ile katalog çiftini doğrular ve hash adresli yeni dizine kurar; önceki sürümü korur. Kurulum CI ve VM doğrulandı. İndirme ayrı işlem; terminal VM ağ gerektirmez.
 `ref pin-rigs scene.json 1 walk-out/rig.glb wolf-out/rig.glb pinned.json` yeni revision üretir; render-scene iki dosyanın SHA-256 değerini kontrol eder. Pinlenmemiş eski sahneler çalışmaya devam eder. Rig yolları güvenilir yerel girdidir; hash kimlik doğrulama değil byte bütünlüğü sağlar.
 
-### İsteğe bağlı GitHub katalog indirme (CI bekliyor)
+### İsteğe bağlı GitHub katalog indirme (CI ve ağsız cache doğrulandı)
 `ref library-fetch 727da6508219091b7bff2ca4e41b28673e57577c e8f4fc7b906193accf033092cdb5d32575cd70689383fca772fc766bc7b2f1cc CACHE_DIR` sabit RefStudio GitHub commit'inden sadece manifest.json ve catalog.json indirir. Güvenilir manifest hash'i dışarıdan verilmelidir; main/branch, keyfi URL ve doğrulanmamış güncelleme kabul edilmez. Cache miss için curl ve HTTPS bağlantısı gerekir; doğrulanmış cache hit tamamen ağsızdır. Yeni sürüm için yeni commit ve hash gir, eski cache korunur. Render sırasında otomatik ağ erişimi yok; ağsız VM'de connector ile alınan dosyalar için library-install kullanılabilir. Bu mekanizma yalnız katalog verisi içindir, çalıştırılabilir kod indirmez.
+
+### SVG kaynak katmanı (CI bekliyor)
+`svg_layer(id, svg_metin, x,y,w,h,order)` Lua içinde gömülü SVG; kamera sabit normalleştirilmiş dikdörtgene oran korunarak render edilir. Örnek examples/baroque-svg.lua. Katman sırası rect/ellipse ile ortak. Yalnız self-contained sınırlı SVG altkümesi: viewBox, path (mutlak komutlar ve ayrık sayılar), rect/circle/ellipse/line/polyline/polygon ve basit renk/opacity. Dış URL, script, entity, transform, CSS, text, image, use ve gradient reddedilir. Dosya/ağ erişimi yok, en fazla 8 SVG katmanı, her biri 16 KB/64 element. Dokulu dünya billboard henüz açık.

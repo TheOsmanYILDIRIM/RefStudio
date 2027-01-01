@@ -19,3 +19,7 @@ rootcause-terrain = { git = "https://github.com/wrong-nebula/rootcause.git", rev
 image = { version = "=0.25.6", default-features = false, features = ["png"] }
 
 sha2 = "=0.10.9"
+
+clipen-export = { git = "https://github.com/wrong-nebula/clipen.git", rev = "c9d92b14ae34c35ffd7d5f10842fd93a5d9d482a" }
+clipen-render = { git = "https://github.com/wrong-nebula/clipen.git", rev = "c9d92b14ae34c35ffd7d5f10842fd93a5d9d482a" }
+roxmltree = "=0.20.0"

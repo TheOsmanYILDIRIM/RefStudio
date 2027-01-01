@@ -149,11 +149,11 @@ impl Object {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Layer { shape:String, rect:[f64;4], rgba:[f64;4], order:i32 }
+struct Layer { shape:String, rect:[f64;4], rgba:[f64;4], order:i32, #[serde(default,skip_serializing_if="Option::is_none")] svg:Option<String> }
 impl Layer {
     fn check(&self)->bool {
         let [x,y,w,h]=self.rect;
-        matches!(self.shape.as_str(),"rect"|"ellipse") &&
+        (match self.shape.as_str() { "rect"|"ellipse"=>self.svg.is_none(), "svg"=>self.svg.as_deref().is_some_and(|v|crate::svg_layer::validate(v).is_ok()), _=>false }) &&
         self.rect.iter().chain(self.rgba.iter()).all(|v|v.is_finite()&&(0.0..=1.0).contains(v)) &&
         w>=0.001 && h>=0.001 && x+w<=1.000000001 && y+h<=1.000000001 && (-32..=32).contains(&self.order)
     }
@@ -184,7 +184,7 @@ impl Scene {
             }
         }
         if count>16{return Err("actor limit exceeded".into());}
-        if self.layers.len()>32 || self.layers.iter().any(|(k,v)|!id(k)||self.objects.contains_key(k)||!v.check()){return Err("invalid screen layer or duplicate ID".into());}
+        if self.layers.len()>32 || self.layers.values().filter(|v|v.svg.is_some()).count()>8 || self.layers.iter().any(|(k,v)|!id(k)||self.objects.contains_key(k)||!v.check()){return Err("invalid screen layer or duplicate ID".into());}
         Ok(())
     }
     fn source(&self)->String {
@@ -270,6 +270,28 @@ impl Scene {
         let raster=|name:&str,under:bool|->Res<Option<RgbaImage>>{
             let selected:Vec<_>=layers.iter().filter(|(_,v)|(v.order<0)==under).collect();
             if selected.is_empty(){return Ok(None);}
+            // When SVG layers are mixed with primitives, composite each in the same sorted order.
+            // Clipen's pinned SVG importer and native rasterizer operate directly at output resolution.
+            if selected.iter().any(|(_,v)|v.svg.is_some()){
+                let mut img=RgbaImage::new(w,h);
+                for (_,v) in selected{
+                    let [x,y,a,b]=v.rect;
+                    let (x0,y0)=((x*w as f64).round() as u32,(y*h as f64).round() as u32);
+                    let (x1,y1)=(((x+a)*w as f64).round() as u32,((y+b)*h as f64).round() as u32);
+                    let (rw,rh)=(x1.saturating_sub(x0).max(1),y1.saturating_sub(y0).max(1));
+                    let content=if let Some(svg)=&v.svg {svg.clone()} else {
+                        let col=v.rgba.map(|z|(z*255.).round() as u8);
+                        let fill=format!("#{:02x}{:02x}{:02x}",col[0],col[1],col[2]);
+                        let shape=if v.shape=="rect"{format!("<rect x=\"0\" y=\"0\" width=\"{rw}\" height=\"{rh}\"/>")}
+                            else{format!("<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\"/>",rw as f64/2.,rh as f64/2.,rw as f64/2.,rh as f64/2.)};
+                        format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {rw} {rh}\" fill=\"{fill}\" opacity=\"{}\">{shape}</svg>",v.rgba[3])
+                    };
+                    let layer=crate::svg_layer::raster(&content,rw,rh)?;
+                    overlay(&mut img,&layer,x0 as i64,y0 as i64);
+                }
+                img.save(dir.join(format!("{name}.png"))).map_err(|e|e.to_string())?;
+                return Ok(Some(img));
+            }
             use std::fmt::Write;
             let mut dsl=format!("artboard(w={w},h={h},units=\"px\",bg=\"#00000000\");\n");
             for (i,(_,v)) in selected.iter().enumerate(){
@@ -425,8 +447,15 @@ fn patch(s:&Scene,c:&Catalog,code:&str)->Res<Scene> {
         let st=state.clone();
         g.set("layer",lua.create_function(move |_,(key,shape,x,y,w,h,r,g,b,a,order):(String,String,f64,f64,f64,f64,f64,f64,f64,f64,i32)|{
             let mut s=st.borrow_mut();
-            let v=Layer{shape,rect:[x,y,w,h],rgba:[r,g,b,a],order};
+            let v=Layer{shape,rect:[x,y,w,h],rgba:[r,g,b,a],order,svg:None};
             if !id(&key)||s.objects.contains_key(&key)||s.layers.contains_key(&key)||s.layers.len()>=32||!v.check(){return Err(err("invalid or duplicate screen layer"));}
+            s.layers.insert(key,v);Ok(())
+        })?)?;
+        let st=state.clone();
+        g.set("svg_layer",lua.create_function(move |_,(key,svg,x,y,w,h,order):(String,String,f64,f64,f64,f64,i32)|{
+            let mut s=st.borrow_mut();
+            let v=Layer{shape:"svg".into(),rect:[x,y,w,h],rgba:[1.;4],order,svg:Some(svg)};
+            if !id(&key)||s.objects.contains_key(&key)||s.layers.contains_key(&key)||s.layers.len()>=32||s.layers.values().filter(|v|v.svg.is_some()).count()>=8||!v.check(){return Err(err("invalid, unsupported or duplicate SVG layer"));}
             s.layers.insert(key,v);Ok(())
         })?)?;
         let st=state.clone();
@@ -511,6 +540,14 @@ mod tests{
         assert!(patch(&a,&c,r#"layer("bad","rect",0,0,2,1,1,1,1,1,0)"#).is_err());
         assert!(patch(&a,&c,r#"layer("base","rect",0,0,1,1,1,1,1,1,0)"#).is_err());
         assert!(patch(&b,&c,r#"unlayer("sun")"#).unwrap().layers.len()==1);
+    }
+    #[test]fn svg_layers_are_safe_and_transactional(){
+        let c=catalog().unwrap();
+        let a=patch(&Scene::new(&c),&c,r#"box("base",1,1,1)"#).unwrap();
+        let b=patch(&a,&c,r#"svg_layer("leaf",[[<svg viewBox="0 0 100 100"><path d="M 10 90 L 50 10 L 90 90 Z" fill="#476c58"/></svg>]],.1,.1,.2,.1,2)"#).unwrap();
+        assert_eq!(a.objects,b.objects);assert_eq!(a.camera,b.camera);
+        assert!(patch(&a,&c,r#"svg_layer("bad",[[<svg viewBox="0 0 100 100"><image href="file:///etc/passwd"/></svg>]],0,0,1,1,0)"#).is_err());
+        assert_eq!(patch(&b,&c,r#"unlayer("leaf")"#).unwrap().layers.len(),0);
     }
     #[test]fn cards_follow_saved_camera_only_when_requested(){
         let c=catalog().unwrap();

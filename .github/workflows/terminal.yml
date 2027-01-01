@@ -341,6 +341,21 @@ jobs:
                       assert math.dist([2*z for z in j['pixel_xy_depth_m'][:2]],k['pixel_xy_depth_m'][:2])<1e-8
           assert (b/'passes/depth.f32le').stat().st_size==1080*2400*4
           PY
+          bin/ref patch evidence/unified-layered.json 2 examples/baroque-svg.lua evidence/unified-svg.json
+          bin/ref render-scene evidence/unified-svg.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/unified-svg
+          cmp evidence/unified-layered/beauty.png evidence/unified-svg/beauty.png
+          cmp evidence/unified-layered/pose.json evidence/unified-svg/pose.json
+          cmp evidence/unified-layered/camera.json evidence/unified-svg/camera.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,struct
+          a=Path('evidence/unified-layered')
+          b=Path('evidence/unified-svg')
+          assert (a/'composite.png').read_bytes()!=(b/'composite.png').read_bytes()
+          assert struct.unpack('>II',(b/'composite.png').read_bytes()[16:24])==(540,1200)
+          x=json.loads(Path('evidence/unified-svg.json').read_text())
+          assert x['layers']['ornament']['svg'].startswith('<svg')
+          PY
           sha256sum bin/* > SHA256SUMS
       - name: Verify pinned GitHub library download and offline cache hit
         run: |
