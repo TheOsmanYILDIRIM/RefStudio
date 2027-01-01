@@ -79,3 +79,90 @@ replace(render,
         match format {
             PreviewFormat::Png => Ok(encode_png(&fb)),''')
 print("RefStudio bounded camera/depth/mask extension applied")
+
+# Extra technical camera passes. Reuse the same raster coverage/depth and bypass shading.
+replace(render, '    flags: u32,\n}\n\nimpl TriGeom {',
+                '    flags: u32,\n    refstudio_id: u32,\n}\n\nimpl TriGeom {')
+p=root/render
+s=p.read_text()
+# All three triangle construction sites are tied to the current source face.
+import re
+s,n=re.subn(r'(geoms\.push\(TriGeom \{\n)(\s*)(face_n: n,)',r'\1\2refstudio_id: f.op_id,\n\2\3',s)
+if n!=3: raise RuntimeError(f"expected 3 triangle constructors, got {n}")
+p.write_text(s)
+replace(render,
+'''                let depths = blend::depths(mesh, &blend_faces, &proj_verts);
+                let mut translucent_indices = Vec::new();''',
+'''                let technical_pass = if frame.is_some() { std::env::var("REFSTUDIO_CAMERA_PASS").unwrap_or_default() } else { String::new() };
+                let technical = technical_pass == "normal" || technical_pass == "object-id";
+                let depths = blend::depths(mesh, &blend_faces, &proj_verts);
+                let mut translucent_indices = Vec::new();''')
+replace(render,
+'''                        if g.is_section_cap() {
+                            fb.raster_tri_hatched(p0, p1, p2, [238, 146, 108], [72, 38, 30], vp);''',
+'''                        if technical {
+                            let rgb = if technical_pass == "normal" {
+                                let n = (g.face_n * flip).normalized();
+                                [n.dot(cam.right), n.dot(cam.up), n.dot(-cam.fwd)]
+                                    .map(|v| ((v.clamp(-1.0, 1.0) * 0.5 + 0.5) * 255.0).round() as u8)
+                            } else {
+                                [(g.refstudio_id & 255) as u8, ((g.refstudio_id >> 8) & 255) as u8, ((g.refstudio_id >> 16) & 255) as u8]
+                            };
+                            fb.raster_tri_lazy(p0, p1, p2, vp, &mut || rgb);
+                        } else if g.is_section_cap() {
+                            fb.raster_tri_hatched(p0, p1, p2, [238, 146, 108], [72, 38, 30], vp);''')
+replace(render,
+'''                fb.record_dirty(ssao_vp.0, ssao_vp.1, ssao_vp.2, ssao_vp.3);
+                if options.transparent {''',
+'''                if technical {
+                    // Before feature edges, AO, translucency and labels: exact opaque samples.
+                    let mut data = Framebuffer::empty();
+                    data.w = width;
+                    data.h = height;
+                    data.dirty_overflow = true;
+                    data.rgb.resize(width * height * 3, 0);
+                    for i in 0..width*height {
+                        if fb.zbuf[i] < 2.0 {
+                            data.rgb[i*3..i*3+3].copy_from_slice(&fb.rgb[i*3..i*3+3]);
+                        }
+                    }
+                    return Ok(encode_png(&data));
+                }
+                fb.record_dirty(ssao_vp.0, ssao_vp.1, ssao_vp.2, ssao_vp.3);
+                if options.transparent {''')
+# Part names are assigned to faces only in the object-ID camera render. Never mutate the original scene.
+scene="crates/sculta-core/src/scene.rs"
+replace(scene,
+'''    /// Combine all named parts and instances into an independent, editable mesh.
+    pub fn merged_scene_mesh''',
+'''    /// RefStudio opaque part-ID camera pass, with an explicit RGB/name mapping.
+    pub fn refstudio_id_mesh(&self) -> Result<PolyMesh, SceneError> {
+        self.require_unperturbed_session()?;
+        let mut mesh = PolyMesh::new();
+        let mut table = Vec::new();
+        for (i,node) in self.placed_nodes().enumerate() {
+            if i >= 0xffffff { return Err(SceneError::OpFailed("too many ID parts".into())); }
+            let code = (((i+1) as u64 * 0x9e3779) & 0xffffff) as u32;
+            let start = mesh.faces.len();
+            mesh.append_mesh(&node.world_mesh());
+            for face in &mut mesh.faces[start..] { face.op_id = code; }
+            table.push(serde_json::json!({"name":node.name,"group":node.group,"rgb":[code & 255,(code >> 8)&255,(code>>16)&255]}));
+        }
+        if mesh.faces.is_empty() { return Err(SceneError::EmptyScene); }
+        let path = std::env::var_os("REFSTUDIO_ID_META").ok_or_else(||SceneError::OpFailed("missing ID map path".into()))?;
+        let data = serde_json::to_vec_pretty(&serde_json::json!({"background":[0,0,0],"parts":table})).map_err(|e|SceneError::OpFailed(e.to_string()))?;
+        std::fs::write(path,data).map_err(|e|SceneError::OpFailed(e.to_string()))?;
+        Ok(mesh)
+    }
+
+    /// Combine all named parts and instances into an independent, editable mesh.
+    pub fn merged_scene_mesh''')
+replace("crates/sculta-cli/src/main.rs",
+'''                        let mesh = if export_scene { scene.scene_mesh_view() } else { scene.mesh_view(None) }
+                            .unwrap_or_else(|e| fail_output(format!("render failed: {e}")));''',
+'''                        let mesh = if std::env::var("REFSTUDIO_CAMERA_PASS").as_deref() == Ok("object-id") {
+                            if !export_scene { fail_output("object-id needs --scene".into()); }
+                            scene.refstudio_id_mesh().map(std::borrow::Cow::Owned)
+                        } else if export_scene { scene.scene_mesh_view() } else { scene.mesh_view(None) }
+                            .unwrap_or_else(|e| fail_output(format!("render failed: {e}")));''')
+print("RefStudio normal and part-ID camera extensions applied")

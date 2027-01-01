@@ -41,9 +41,9 @@ fn run_scene_pass(scene:&Path,args:&[&Path],pass:Option<&str>,depth_dir:Option<&
     let exe=if exe.components().count()>1 && exe.is_relative(){cwd.join(exe)}else{exe};
     let mut cmd=Command::new(&exe);
     cmd.args(argv).arg(&scene).current_dir(scene.parent().ok_or("no scene directory")?);
-    for key in ["REFSTUDIO_CAMERA_PASS","REFSTUDIO_DEPTH_RAW","REFSTUDIO_DEPTH_META"]{cmd.env_remove(key);}
+    for key in ["REFSTUDIO_CAMERA_PASS","REFSTUDIO_DEPTH_RAW","REFSTUDIO_DEPTH_META","REFSTUDIO_ID_META"]{cmd.env_remove(key);}
     if let Some(p)=pass{cmd.env("REFSTUDIO_CAMERA_PASS",p);}
-    if let Some(d)=depth_dir{cmd.env("REFSTUDIO_DEPTH_RAW",d.join("depth.f32le"));cmd.env("REFSTUDIO_DEPTH_META",d.join("depth.json"));}
+    if let Some(d)=depth_dir{cmd.env("REFSTUDIO_DEPTH_RAW",d.join("depth.f32le"));cmd.env("REFSTUDIO_DEPTH_META",d.join("depth.json"));cmd.env("REFSTUDIO_ID_META",d.join("object-id.json"));}
     let status=cmd.status().map_err(|e|e.to_string())?;
     if status.success(){Ok(())}else{Err(format!("sculta exited {status}"))}
 }

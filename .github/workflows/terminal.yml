@@ -162,7 +162,7 @@ jobs:
           import struct,json,math
           from pathlib import Path
           p=Path('evidence/baroque-passes')
-          for n in ['beauty','alpha','mask','depth']:
+          for n in ['beauty','alpha','mask','depth','normal','object-id']:
               b=(p/(n+'.png')).read_bytes()
               assert struct.unpack('>II',b[16:24])==(540,1200), n
               if n=='alpha': assert b[25]==6, 'alpha must be RGBA'
@@ -173,6 +173,15 @@ jobs:
           assert len(d)>100 and len(d)<len(v) and min(d)>0 and max(d)>min(d)
           m=json.loads((p/'depth.json').read_text())
           assert abs(min(d)-m['visible_min_m'])<1e-4 and abs(max(d)-m['visible_max_m'])<1e-4
+          PY
+          bin/ref passes examples/smoke.sculta examples/camera.json evidence/smoke-passes
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m=json.loads(Path('evidence/smoke-passes/object-id.json').read_text())
+          assert {p['name'] for p in m['parts']}=={'pedestal','orb','peak'}
+          rgb=[tuple(p['rgb']) for p in m['parts']]
+          assert len(set(rgb))==3 and (0,0,0) not in rgb
           PY
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
