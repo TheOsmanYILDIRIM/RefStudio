@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: e1647ae CI ve ağsız VM düzeltmesi geçti. Karakter/terrain/kamera ortak Lua snapshot ve render-scene komutu eklendi, CI bekliyor. Tam v0.1 açık.
+Durum: 0c19f55 CI ve ağsız VM birleşik Lua sahne/dağ düzenleme doğrulaması başarılı. Kamera sabit parametrik 2D katman komutları eklendi; CI bekliyor. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
@@ -38,12 +38,15 @@ RootCause örneği: `ref new examples/ridges.lua ridges.json`, ardından `ref em
 ### Çoklu poz sahnesi (CI ve VM doğrulandı; fixture düzeltmesi CI bekliyor)
 `ref ensemble examples/baroque-ensemble.json walk-out/rig.glb wolf-out/rig.glb examples/baroque-camera.json ensemble-out`: gerçek BoneDry frame'leri, actor transform, bağımsız baş bakışı, Sculta giyimli proxy geometri, Clipen poz PNG/JSON ve aynı kamera render. Skinning yerine eklem tabanlı parametrik silüetler kullanılır. Görünürlük henüz kadraj bazlı; yüz/eller ve giysi simülasyonu yok. Bu JSON dahili fixture, yeni ortak Lua sahne komutu aşağıda.
 
-### Birleşik Lua sahnesi (CI bekliyor)
+### Birleşik Lua sahnesi (CI ve VM doğrulandı)
 ```sh
 ref new examples/baroque.lua scene.json
 ref patch scene.json 1 examples/baroque-mountains.lua mountains.json
 ref patch mountains.json 2 examples/lower.lua low.json
 ref render-scene low.json walk-out/rig.glb wolf-out/rig.glb low-out
 ref passes low-out/scene.sculta low-out/camera.json low-passes
-``
+```
 `add("human.f01","f1",x,y,z)`, `pose("f1",3)`, `look("f1",x,y,z)`, `lean("f1",0.3)`; move/yaw/color/uniform scale aynı kayıt üzerinde. Rig kaynakları henüz açıkça CLI'ya verilir, snapshot'a gömülmez. Actor ID alfanümerik, bakış dünya koordinatı, frame insan 0–15/hayvan 0–23; 16 aktör sınırı. Birleşik pose raster 2048px ile sınırlı; scene.sculta ve kamera üzerinden daha büyük beauty render ayrı alınır. Kamera sabit 2D katman/billboard sonraki açık iş.
+
+### Kamera sabit 2D katman (CI bekliyor)
+`ref patch scene.json 1 examples/baroque-layers.lua layered.json`, ardından render-scene. `layer(id, "rect"|"ellipse", x,y,w,h,r,g,b,a,order)` normalleştirilmiş 0–1 üst-sol koordinatları ve RGBA, negatif sıra 3D arkasında, sıfır veya pozitif önde. `unlayer(id)` kaldırır. Clipen transparan raster, ayrı 3D alpha ve PNG composite kullanılır. `beauty.png` ve teknik 3D pass'ler değişmez; `composite.png` katmanlı sonuçtur. Negatif katman varsa boş alan transparan kalır; opak zemin için tam ekran rect kullan. Yalnız kamera-sabit rect/ellipse; SVG kaynak katmanı ve dünya uzayı billboard henüz açık. 2048px katman raster sınırı.

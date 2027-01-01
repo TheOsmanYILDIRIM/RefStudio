@@ -15,3 +15,5 @@ serde = { version = "=1.0.219", features = ["derive"] }
 serde_json = "=1.0.140"
 
 rootcause-terrain = { git = "https://github.com/wrong-nebula/rootcause.git", rev = "3c993c50bb1ac86576d937660b1fc7a65131b9a1" }
+
+image = { version = "=0.25.6", default-features = false, features = ["png"] }

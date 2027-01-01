@@ -239,6 +239,25 @@ jobs:
           PY
           if bin/ref emit evidence/unified.json evidence/partial.sculta evidence/partial-camera.json; then exit 1; fi
           test ! -e evidence/partial.sculta
+          bin/ref patch evidence/unified.json 1 examples/baroque-layers.lua evidence/unified-layered.json
+          bin/ref render-scene evidence/unified-layered.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/unified-layered
+          cmp evidence/unified/beauty.png evidence/unified-layered/beauty.png
+          cmp evidence/unified/pose.json evidence/unified-layered/pose.json
+          cmp evidence/unified/camera.json evidence/unified-layered/camera.json
+          cmp evidence/unified/scene.sculta evidence/unified-layered/scene.sculta
+          python3 - <<'PY'
+          import json,struct
+          from pathlib import Path
+          p=Path('evidence/unified-layered')
+          a=json.loads(Path('evidence/unified.json').read_text())
+          b=json.loads(Path('evidence/unified-layered.json').read_text())
+          assert a['objects']==b['objects'] and a['camera']==b['camera']
+          assert len(b['layers'])==4
+          for name in ['composite','geometry-alpha','layers-under','layers-over']:
+              data=(p/(name+'.png')).read_bytes()
+              assert struct.unpack('>II',data[16:24])==(540,1200) and data[25]==6,name
+          assert (p/'composite.png').read_bytes()!=(p/'beauty.png').read_bytes()
+          PY
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()

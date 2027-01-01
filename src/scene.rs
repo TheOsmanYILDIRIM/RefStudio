@@ -56,9 +56,20 @@ impl Object {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Scene { schema:u32, revision:u32, catalog:String, camera:Camera, objects:BTreeMap<String,Object> }
+struct Layer { shape:String, rect:[f64;4], rgba:[f64;4], order:i32 }
+impl Layer {
+    fn check(&self)->bool {
+        let [x,y,w,h]=self.rect;
+        matches!(self.shape.as_str(),"rect"|"ellipse") &&
+        self.rect.iter().chain(self.rgba.iter()).all(|v|v.is_finite()&&(0.0..=1.0).contains(v)) &&
+        w>=0.001 && h>=0.001 && x+w<=1.000000001 && y+h<=1.000000001 && (-32..=32).contains(&self.order)
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Scene { schema:u32, revision:u32, catalog:String, camera:Camera, objects:BTreeMap<String,Object>, #[serde(default,skip_serializing_if="BTreeMap::is_empty")] layers:BTreeMap<String,Layer> }
 impl Scene {
-    fn new(c:&Catalog)->Self { Self{schema:1,revision:0,catalog:c.revision.clone(),camera:Camera::default(),objects:BTreeMap::new()} }
+    fn new(c:&Catalog)->Self { Self{schema:1,revision:0,catalog:c.revision.clone(),camera:Camera::default(),objects:BTreeMap::new(),layers:BTreeMap::new()} }
     fn check(&self)->Res<()> {
         if self.schema!=1||!id(&self.catalog)||!self.camera.check()||self.objects.len()>LIMIT { return Err("invalid scene or camera (max 4096px, 8.5M pixels)".into()); }
         for (k,o) in &self.objects {
@@ -78,6 +89,7 @@ impl Scene {
             }
         }
         if count>16{return Err("actor limit exceeded".into());}
+        if self.layers.len()>32 || self.layers.iter().any(|(k,v)|!id(k)||self.objects.contains_key(k)||!v.check()){return Err("invalid screen layer or duplicate ID".into());}
         Ok(())
     }
     fn source(&self)->String {
@@ -117,8 +129,9 @@ impl Scene {
         save_new(camera,&json(&self.camera)?)
     }
     fn render_scene(&self,human:&Path,beast:&Path,dir:&Path)->Res<()> {
-        if !self.objects.values().any(Object::is_actor){return Err("no actors; use emit/render".into());}
-        if self.camera.width>2048||self.camera.height>2048{return Err("combined pose raster max 2048; export full-resolution beauty separately".into());}
+        let has_actors=self.objects.values().any(Object::is_actor);
+        if (has_actors||!self.layers.is_empty())&&(self.camera.width>2048||self.camera.height>2048){return Err("combined pose/layer raster max 2048; export full-resolution 3D beauty separately".into());}
+        if self.objects.is_empty(){return Err("no 3D objects; for standalone 2D use ref draw".into());}
         let mut actors=Vec::new();
         for (key,o) in &self.objects {
             if o.is_actor(){
@@ -131,7 +144,54 @@ impl Scene {
         self.emit_geometry(&geometry,&camera)?;
         let spec_path=dir.join("actors.json");save_new(&spec_path,&json(&spec)?)?;
         let source=fs::read_to_string(geometry).map_err(|e|e.to_string())?;
-        crate::pose::ensemble_with_geometry(&spec_path,human,beast,&camera,dir,Some(&source))
+        let model=dir.join("scene.sculta");
+        if has_actors {
+            crate::pose::ensemble_with_geometry(&spec_path,human,beast,&camera,dir,Some(&source))?;
+        }else{
+            save_new(&model,source.as_bytes())?;
+            crate::render(&model,&camera,&dir.join("beauty.png"))?;
+        }
+        if !self.layers.is_empty(){self.compose_layers(&model,&camera,dir)?;}
+        Ok(())
+    }
+    fn compose_layers(&self,model:&Path,camera:&Path,dir:&Path)->Res<()>{
+        use image::{RgbaImage,imageops::overlay};
+        let (w,h)=(self.camera.width,self.camera.height);
+        let mut layers:Vec<_>=self.layers.iter().collect();
+        layers.sort_by_key(|(k,v)|(v.order,*k));
+        let raster=|name:&str,under:bool|->Res<Option<RgbaImage>>{
+            let selected:Vec<_>=layers.iter().filter(|(_,v)|(v.order<0)==under).collect();
+            if selected.is_empty(){return Ok(None);}
+            use std::fmt::Write;
+            let mut dsl=format!("artboard(w={w},h={h},units=\"px\",bg=\"#00000000\");\n");
+            for (i,(_,v)) in selected.iter().enumerate(){
+                let [x,y,a,b]=v.rect;
+                let (x,y,a,b)=(x*w as f64,y*h as f64,a*w as f64,b*h as f64);
+                let rgba=v.rgba.map(|v|(v*255.).round() as u8);
+                let col=format!("#{:02x}{:02x}{:02x}{:02x}",rgba[0],rgba[1],rgba[2],rgba[3]);
+                let shape=if v.shape=="rect"{format!("rect({a:.6},{b:.6},at=({x:.6},{y:.6}))")}
+                    else{format!("ellipse(rx={:.6},ry={:.6},at=({:.6},{:.6}))",a/2.,b/2.,x+a/2.,y+b/2.)};
+                writeln!(dsl,"layer{i} = {shape} | fill(\"{col}\");").unwrap();
+            }
+            let src=dir.join(format!("{name}.clipen"));let png=dir.join(format!("{name}.png"));
+            save_new(&src,dsl.as_bytes())?;
+            let size=format!("{w}x{h}");
+            crate::run("clipen",&[Path::new("eval"),&src,Path::new("--size"),Path::new(&size),Path::new("--png"),&png])?;
+            let im=image::open(png).map_err(|e|e.to_string())?.into_rgba8();
+            if im.dimensions()!=(w,h){return Err("layer raster size mismatch".into());}
+            Ok(Some(im))
+        };
+        let mut composite=if let Some(mut back)=raster("layers-under",true)?{
+            let alpha=dir.join("geometry-alpha.png");
+            crate::run_scene_pass(model,&[Path::new("render"),Path::new("--scene"),Path::new("--camera"),camera,Path::new("--out"),&alpha],Some("alpha"),None)?;
+            let im=image::open(alpha).map_err(|e|e.to_string())?.into_rgba8();
+            if im.dimensions()!=(w,h){return Err("geometry alpha size mismatch".into());}
+            overlay(&mut back,&im,0,0);
+            back
+        }else{image::open(dir.join("beauty.png")).map_err(|e|e.to_string())?.into_rgba8()};
+        if let Some(front)=raster("layers-over",false)?{overlay(&mut composite,&front,0,0);}
+        composite.save(dir.join("composite.png")).map_err(|e|e.to_string())?;
+        Ok(())
     }
 }
 fn default_seed()->u32 {42}
@@ -215,6 +275,17 @@ fn patch(s:&Scene,c:&Catalog,code:&str)->Res<Scene> {
             if st.borrow_mut().objects.remove(&key).is_none(){return Err(err("unknown object"));}Ok(())
         })?)?;
         let st=state.clone();
+        g.set("layer",lua.create_function(move |_,(key,shape,x,y,w,h,r,g,b,a,order):(String,String,f64,f64,f64,f64,f64,f64,f64,f64,i32)|{
+            let mut s=st.borrow_mut();
+            let v=Layer{shape,rect:[x,y,w,h],rgba:[r,g,b,a],order};
+            if !id(&key)||s.objects.contains_key(&key)||s.layers.contains_key(&key)||s.layers.len()>=32||!v.check(){return Err(err("invalid or duplicate screen layer"));}
+            s.layers.insert(key,v);Ok(())
+        })?)?;
+        let st=state.clone();
+        g.set("unlayer",lua.create_function(move |_,key:String|{
+            if st.borrow_mut().layers.remove(&key).is_none(){return Err(err("unknown screen layer"));}Ok(())
+        })?)?;
+        let st=state.clone();
         g.set("cam",lua.create_function(move |_,(x,y,z,tx,ty,tz,ortho):(f64,f64,f64,f64,f64,f64,f64)|{
             let mut s=st.borrow_mut();s.camera.eye=[x,y,z];s.camera.target=[tx,ty,tz];s.camera.ortho_height=ortho;Ok(())
         })?)?;
@@ -243,9 +314,9 @@ pub fn command(args:&[String])->Res<()> {
     match (args.first().map(String::as_str),args.len()){
         (Some("new"),3)=>{let c=catalog()?;let s=patch(&Scene::new(&c),&c,&read(p(1))?)?;save_new(p(2),&json(&s)?)}
         (Some("patch"),5)=>{let s=load(p(1))?;let rev=args[2].parse::<u32>().map_err(|_|"expected numeric revision")?;if s.revision!=rev{return Err("stale revision".into());}let next=patch(&s,&catalog()?,&read(p(3))?)?;save_new(p(4),&json(&next)?)}
-        (Some("emit"),4)=>{let s=load(p(1))?;if s.objects.values().any(Object::is_actor){return Err("actors present; use render-scene".into());}s.emit_geometry(p(2),p(3))}
+        (Some("emit"),4)=>{let s=load(p(1))?;if s.objects.values().any(Object::is_actor)||!s.layers.is_empty(){return Err("actors or screen layers present; use render-scene".into());}s.emit_geometry(p(2),p(3))}
         (Some("render-scene"),5)=>{let s=load(p(1))?;s.render_scene(p(2),p(3),p(4))}
-        (Some("summary"),2)=>{let s=load(p(1))?;println!("rev={} catalog={} camera={}x{}",s.revision,s.catalog,s.camera.width,s.camera.height);for (k,o) in s.objects{println!("{k} {} pos={:?} scale={:?} yaw={} seed={} pose={} look={:?} lean={}",o.asset_id,o.pos,o.scale,o.yaw,o.seed,o.frame,o.look,o.lean);}Ok(())}
+        (Some("summary"),2)=>{let s=load(p(1))?;println!("rev={} catalog={} camera={}x{}",s.revision,s.catalog,s.camera.width,s.camera.height);for (k,o) in s.objects{println!("{k} {} pos={:?} scale={:?} yaw={} seed={} pose={} look={:?} lean={}",o.asset_id,o.pos,o.scale,o.yaw,o.seed,o.frame,o.look,o.lean);}for(k,v)in s.layers{println!("layer {k} {} {:?} order={}",v.shape,v.rect,v.order);}Ok(())}
         (Some("catalog"),1)=>{for (k,a) in catalog()?.assets{println!("{k} {}",a.label);}Ok(())}
         (Some("catalog"),2)=>{let c=catalog()?;let a=c.assets.get(&args[1]).ok_or("unknown asset")?;println!("{}",String::from_utf8(json(a)?).map_err(|e|e.to_string())?);Ok(())}
         _=>Err("invalid scene command; ref --help".into())
@@ -271,6 +342,15 @@ mod tests{
         assert!(patch(&a,&c,r#"scale("f1",1,1,2)"#).is_err());
         assert!(patch(&a,&c,r#"pose("f1",99)"#).is_err());
         assert!(!a.source().contains("f1"));
+    }
+    #[test]fn screen_layers_are_separate_and_bounded(){
+        let c=catalog().unwrap();
+        let a=patch(&Scene::new(&c),&c,r#"box("base",1,1,1);layer("paper","rect",0,0,1,1,.9,.8,.7,1,-1)"#).unwrap();
+        let b=patch(&a,&c,r#"layer("sun","ellipse",.2,.2,.3,.2,1,.5,.2,.5,1)"#).unwrap();
+        assert_eq!(a.camera,b.camera);assert_eq!(a.objects,b.objects);assert_eq!(a.source(),b.source());
+        assert!(patch(&a,&c,r#"layer("bad","rect",0,0,2,1,1,1,1,1,0)"#).is_err());
+        assert!(patch(&a,&c,r#"layer("base","rect",0,0,1,1,1,1,1,1,0)"#).is_err());
+        assert!(patch(&b,&c,r#"unlayer("sun")"#).unwrap().layers.len()==1);
     }
     #[test]fn deterministic_source(){let c=catalog().unwrap();let code=r#"for i=1,3 do add("mnt.01","m"..i,i*2,4,0) end"#;
         let a=patch(&Scene::new(&c),&c,code).unwrap();let b=patch(&Scene::new(&c),&c,code).unwrap();assert_eq!(a,b);assert_eq!(a.source(),b.source());}
