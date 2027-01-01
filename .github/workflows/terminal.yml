@@ -342,6 +342,22 @@ jobs:
           assert (b/'passes/depth.f32le').stat().st_size==1080*2400*4
           PY
           sha256sum bin/* > SHA256SUMS
+      - name: Verify pinned GitHub library download and offline cache hit
+        run: |
+          cd dist
+          REV=727da6508219091b7bff2ca4e41b28673e57577c
+          EXPECTED=e8f4fc7b906193accf033092cdb5d32575cd70689383fca772fc766bc7b2f1cc
+          bin/ref library-fetch "$REV" "$EXPECTED" evidence/github-library-cache
+          cmp library/catalog.json "evidence/github-library-cache/$EXPECTED/catalog.json"
+          cmp library/manifest.json "evidence/github-library-cache/$EXPECTED/manifest.json"
+          PATH=/nonexistent bin/ref library-fetch "$REV" "$EXPECTED" evidence/github-library-cache
+          if bin/ref library-fetch main "$EXPECTED" evidence/rejected-github-cache; then exit 1; fi
+          test ! -e evidence/rejected-github-cache
+          BAD=$(printf '%064d' 0)
+          if bin/ref library-fetch "$REV" "$BAD" evidence/github-library-cache; then exit 1; fi
+          test ! -e "evidence/github-library-cache/$BAD"
+          test -z "$(find evidence/github-library-cache -name '.fetch-*' -o -name '.stage-*')"
+          REFSTUDIO_LIBRARY="evidence/github-library-cache/$EXPECTED" REFSTUDIO_LIBRARY_SHA256="$EXPECTED" bin/ref catalog human.f01
       - uses: actions/upload-artifact@v4
         if: always()
         with:

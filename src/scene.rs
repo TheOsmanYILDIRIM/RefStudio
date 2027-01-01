@@ -71,6 +71,46 @@ fn install_library(source:&Path,expected:&str,cache:&Path)->Res<()> {
     println!("installed {} {}",c.revision,dest.display());
     Ok(())
 }
+// Optional network operation only. The caller supplies a trusted commit and
+// manifest digest independently; render/new/patch never download anything.
+fn github_revision(s:&str)->bool {
+    s.len()==40 && s.bytes().all(|c|c.is_ascii_digit()||(b'a'..=b'f').contains(&c))
+}
+fn fetch_library(revision:&str,expected:&str,cache:&Path)->Res<()>{
+    if !github_revision(revision)||!hex_digest(expected){
+        return Err("library-fetch requires a full lowercase Git commit and trusted manifest SHA-256".into());
+    }
+    let dest=cache.join(expected);
+    if dest.exists(){
+        let c=external_catalog(&dest,expected)?;
+        println!("already installed {} {} (offline cache hit)",c.revision,dest.display());
+        return Ok(());
+    }
+    fs::create_dir_all(cache).map_err(|e|e.to_string())?;
+    let staging=cache.join(format!(".fetch-{}-{}",expected,std::process::id()));
+    fs::create_dir(&staging).map_err(|e|e.to_string())?;
+    let result=(||->Res<()>{
+        let base=format!("https://raw.githubusercontent.com/TheOsmanYILDIRIM/RefStudio/{revision}/library");
+        let download=|name:&str|->Res<()>{
+            let path=staging.join(name);
+            let status=std::process::Command::new("curl")
+                .args(["--disable","--fail","--silent","--show-error","--proto","=https","--max-redirs","0","--connect-timeout","10","--max-time","30","--max-filesize","2000000","--output"])
+                .arg(&path).arg(format!("{base}/{name}"))
+                .status().map_err(|e|format!("library-fetch requires curl for a cache miss: {e}"))?;
+            if !status.success(){return Err(format!("GitHub library download failed: {name} ({status})"));}
+            Ok(())
+        };
+        download("manifest.json")?;
+        let m=read(&staging.join("manifest.json"))?;
+        if sha(m.as_bytes())!=expected{return Err("downloaded manifest checksum mismatch".into());}
+        download("catalog.json")?;
+        install_library(&staging,expected,cache)
+    })();
+    let cleanup=fs::remove_dir_all(&staging);
+    result?;
+    cleanup.map_err(|e|e.to_string())?;
+    Ok(())
+}
 fn rig_digest(p:&Path)->Res<String>{
     if fs::metadata(p).map_err(|e|e.to_string())?.len()>32_000_000{return Err("rig exceeds 32 MB".into());}
     let b=fs::read(p).map_err(|e|e.to_string())?;
@@ -425,6 +465,7 @@ pub fn command(args:&[String])->Res<()> {
         (Some("emit"),4)=>{let s=load(p(1))?;if s.objects.values().any(Object::is_actor)||!s.layers.is_empty(){return Err("actors or screen layers present; use render-scene".into());}s.emit_geometry(p(2),p(3))}
         (Some("library-check"),3)=>{let c=external_catalog(p(1),&args[2])?;println!("verified catalog {} sha256={} assets={}",c.revision,c.digest,c.assets.len());Ok(())}
         (Some("library-install"),4)=>install_library(p(1),&args[2],p(3)),
+        (Some("library-fetch"),4)=>fetch_library(&args[1],&args[2],p(3)),
         (Some("pin-rigs"),6)=>{
             let mut s=load(p(1))?;
             let rev=args[2].parse::<u32>().map_err(|_|"expected numeric revision")?;
@@ -490,6 +531,10 @@ mod tests{
         changed.assets.get_mut("mnt.01").unwrap().size[2]=99.;
         assert!(patch(&legacy,&changed,"").is_err());
         assert!(checked_catalog(include_str!("../library/manifest.json"),"{}").is_err());
+    }
+    #[test]fn github_revision_is_strict(){
+        assert!(github_revision("727da6508219091b7bff2ca4e41b28673e57577c"));
+        for v in ["main","../main","https://example.org","727DA6508219091b7bff2ca4e41b28673e57577c","727da6508219091b7bff2ca4e41b28673e57577c/"]{assert!(!github_revision(v));}
     }
     #[test]fn deterministic_source(){let c=catalog().unwrap();let code=r#"for i=1,3 do add("mnt.01","m"..i,i*2,4,0) end"#;
         let a=patch(&Scene::new(&c),&c,code).unwrap();let b=patch(&Scene::new(&c),&c,code).unwrap();assert_eq!(a,b);assert_eq!(a.source(),b.source());}
