@@ -213,6 +213,32 @@ jobs:
           ids=json.loads((p/'passes/object-id.json').read_text())
           assert all(any(v['name'].startswith(x['id']+'_') for v in ids['parts']) for x in a)
           PY
+          bin/ref new examples/baroque.lua evidence/unified.json
+          bin/ref patch evidence/unified.json 1 examples/baroque-mountains.lua evidence/unified-mountains.json
+          bin/ref patch evidence/unified-mountains.json 2 examples/lower.lua evidence/unified-low.json
+          bin/ref render-scene evidence/unified.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/unified
+          bin/ref render-scene evidence/unified-mountains.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/unified-mountains
+          bin/ref render-scene evidence/unified-low.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/unified-low
+          bin/ref views evidence/unified-mountains/scene.sculta evidence/unified-mountains/views
+          bin/ref passes evidence/unified-low/scene.sculta evidence/unified-low/camera.json evidence/unified-low/passes
+          cmp evidence/unified/camera.json evidence/unified-low/camera.json
+          cmp evidence/unified-mountains/pose.json evidence/unified-low/pose.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          a,b,c=[json.loads(Path('evidence/'+n+'.json').read_text()) for n in ['unified','unified-mountains','unified-low']]
+          assert a['camera']==b['camera']==c['camera']
+          assert (a['revision'],b['revision'],c['revision'])==(1,2,3)
+          assert len(a['objects'])==8 and len(b['objects'])==len(c['objects'])==10
+          assert all(a['objects'][k]==b['objects'][k]==c['objects'][k] for k in a['objects'])
+          for k in ['mount1','mount2']:
+              assert c['objects'][k]['scale'][2]==b['objects'][k]['scale'][2]*.5
+          p=json.loads(Path('evidence/unified/pose.json').read_text())
+          assert len(p['people'])==5 and len(p['refstudio']['actors'])==6
+          assert Path('evidence/unified-mountains/beauty.png').read_bytes()!=Path('evidence/unified-low/beauty.png').read_bytes()
+          PY
+          if bin/ref emit evidence/unified.json evidence/partial.sculta evidence/partial-camera.json; then exit 1; fi
+          test ! -e evidence/partial.sculta
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()

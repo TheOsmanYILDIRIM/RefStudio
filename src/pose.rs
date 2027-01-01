@@ -260,6 +260,9 @@ fn character_mesh(s:&mut String,a:&Actor,js:&BTreeMap<String,Joint>)->R<()>{
     Ok(())
 }
 pub fn ensemble(spec:&Path,human:&Path,beast:&Path,cam:&Path,dir:&Path)->R<()>{
+    ensemble_with_geometry(spec,human,beast,cam,dir,None)
+}
+pub(crate) fn ensemble_with_geometry(spec:&Path,human:&Path,beast:&Path,cam:&Path,dir:&Path,geometry:Option<&str>)->R<()>{
     for (path,limit) in [(spec,64_000),(human,32_000_000),(beast,32_000_000),(cam,64_000)]{
         if fs::metadata(path).map_err(|e|e.to_string())?.len()>limit{return Err("ensemble input too large".into())}
     }
@@ -302,7 +305,8 @@ pub fn ensemble(spec:&Path,human:&Path,beast:&Path,cam:&Path,dir:&Path)->R<()>{
         if !safe_id(&a.id)||!names.insert(a.id.clone())||!finite(a.position)||!finite(a.size)||a.size.iter().any(|v|*v<=0.)||!pigment(a.color){return Err("invalid prop".into())}
         writeln!(src,"{} = box({}) | move({}) | color({})",a.id,vecstr(a.size),vecstr(a.position),vecstr(a.color)).unwrap();
     }
-    fs::create_dir(dir).map_err(|e|e.to_string())?;
+    if let Some(extra)=geometry {src.push_str("\n");src.push_str(extra);}
+    else {fs::create_dir(dir).map_err(|e|e.to_string())?;}
     let model=dir.join("scene.sculta");let source=dir.join("pose.clipen");let png=dir.join("pose.png");
     fs::write(&model,src).map_err(|e|e.to_string())?;
     fs::write(&source,dsl).map_err(|e|e.to_string())?;

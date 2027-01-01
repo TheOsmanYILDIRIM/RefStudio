@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: 6a7a4b3 CI ve VM çoklu BoneDry pose-driven barok sahnesi başarılı; yaratığın kadrajı ve f4 bakış hedefi VM'de düzeltildi, fixture değişikliği CI bekliyor. Tam v0.1 açık.
+Durum: e1647ae CI ve ağsız VM düzeltmesi geçti. Karakter/terrain/kamera ortak Lua snapshot ve render-scene komutu eklendi, CI bekliyor. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
@@ -36,4 +36,14 @@ RootCause örneği: `ref new examples/ridges.lua ridges.json`, ardından `ref em
 `ref passes examples/baroque.sculta examples/baroque-camera.json passes-out` aynı kamera ve Sculta rasterizer ile beauty, RGBA alpha, opaque silhouette mask, depth PNG ve ham depth.f32le (metre, row-major, NaN background) + depth.json üretir. Yeni normal.png görünür yüzün kamera uzayında düz geometrik normalini RGB olarak kodlar (+X sağ, +Y yukarı, +Z kameraya; 0.5*n+0.5); object-id.png ve object-id.json Sculta yerleşimli parça isimleri/RGB eşlemesini verir. Bu iki pass CI ve ağsız VM'de doğrulandı; smooth shading normal, semantik karakter grupları ve şeffaf yüzey depth henüz yok. `ref render examples/baroque.sculta examples/baroque-camera-full.json full.png` 1080×2400 gerçek render. Upstream değişikliği pinli kaynağa script ile uygulanır; 4096 piksel kenar, 8.5M piksel toplam sınırı. Pose/Clipen henüz 2048 sınırında.
 
 ### Çoklu poz sahnesi (CI ve VM doğrulandı; fixture düzeltmesi CI bekliyor)
-`ref ensemble examples/baroque-ensemble.json walk-out/rig.glb wolf-out/rig.glb examples/baroque-camera.json ensemble-out`: gerçek BoneDry frame'leri, actor transform, bağımsız baş bakışı, Sculta giyimli proxy geometri, Clipen poz PNG/JSON ve aynı kamera render. Skinning yerine eklem tabanlı parametrik silüetler kullanılır. Görünürlük henüz kadraj bazlı; yüz/eller ve giysi simülasyonu yok. Bu JSON dahili fixture, Lua ortak sahne komutlarına bağlantı sonraki adım.
+`ref ensemble examples/baroque-ensemble.json walk-out/rig.glb wolf-out/rig.glb examples/baroque-camera.json ensemble-out`: gerçek BoneDry frame'leri, actor transform, bağımsız baş bakışı, Sculta giyimli proxy geometri, Clipen poz PNG/JSON ve aynı kamera render. Skinning yerine eklem tabanlı parametrik silüetler kullanılır. Görünürlük henüz kadraj bazlı; yüz/eller ve giysi simülasyonu yok. Bu JSON dahili fixture, yeni ortak Lua sahne komutu aşağıda.
+
+### Birleşik Lua sahnesi (CI bekliyor)
+```sh
+ref new examples/baroque.lua scene.json
+ref patch scene.json 1 examples/baroque-mountains.lua mountains.json
+ref patch mountains.json 2 examples/lower.lua low.json
+ref render-scene low.json walk-out/rig.glb wolf-out/rig.glb low-out
+ref passes low-out/scene.sculta low-out/camera.json low-passes
+``
+`add("human.f01","f1",x,y,z)`, `pose("f1",3)`, `look("f1",x,y,z)`, `lean("f1",0.3)`; move/yaw/color/uniform scale aynı kayıt üzerinde. Rig kaynakları henüz açıkça CLI'ya verilir, snapshot'a gömülmez. Actor ID alfanümerik, bakış dünya koordinatı, frame insan 0–15/hayvan 0–23; 16 aktör sınırı. Birleşik pose raster 2048px ile sınırlı; scene.sculta ve kamera üzerinden daha büyük beauty render ayrı alınır. Kamera sabit 2D katman/billboard sonraki açık iş.

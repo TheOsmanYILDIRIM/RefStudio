@@ -19,7 +19,7 @@ fn read(p: &Path) -> Res<String> {
 #[serde(deny_unknown_fields)]
 struct Asset { label: String, kind: String, size: V, color: V }
 impl Asset {
-    fn check(&self) -> bool { matches!(self.kind.as_str(),"box"|"sphere"|"cone"|"ridge") && positive(self.size) && rgb(self.color) && self.label.len()<=128 }
+    fn check(&self) -> bool { matches!(self.kind.as_str(),"box"|"sphere"|"cone"|"ridge"|"woman"|"man"|"beast") && positive(self.size) && rgb(self.color) && self.label.len()<=128 }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +50,10 @@ impl Camera {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Object { asset_id:String, asset:Asset, pos:V, scale:V, yaw:f64, color:V, #[serde(default = "default_seed")] seed:u32 }
+struct Object { asset_id:String, asset:Asset, pos:V, scale:V, yaw:f64, color:V, #[serde(default = "default_seed")] seed:u32, #[serde(default)] frame:usize, #[serde(default)] look:Option<V>, #[serde(default)] lean:f64 }
+impl Object {
+    fn is_actor(&self)->bool { matches!(self.asset.kind.as_str(),"woman"|"man"|"beast") }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Scene { schema:u32, revision:u32, catalog:String, camera:Camera, objects:BTreeMap<String,Object> }
@@ -61,11 +64,27 @@ impl Scene {
         for (k,o) in &self.objects {
             if !id(k)||!id(&o.asset_id)||!o.asset.check()||!valid(o.pos)||!positive(o.scale)||!positive(std::array::from_fn(|i|o.scale[i]*o.asset.size[i]))||!rgb(o.color)||!o.yaw.is_finite()||o.yaw.abs()>36000. { return Err(format!("invalid object {k}")); }
         }
+        let mut count=0;
+        for (k,o) in &self.objects {
+            if o.is_actor(){
+                count+=1;
+                if k.len()>=40 || !k.bytes().all(|c|c.is_ascii_alphanumeric()) || o.pos.iter().any(|v|v.abs()>=1000.) ||
+                    o.scale.iter().any(|v|(*v-o.scale[0]).abs()>1e-9) || !(0.2..=4.).contains(&o.scale[0]) ||
+                    o.frame >= if o.asset.kind=="beast"{24}else{16} ||
+                    o.yaw.abs()>360. || !o.lean.is_finite() || o.lean.abs()>1. ||
+                    o.look.is_none_or(|v|!valid(v)||v.iter().any(|x|x.abs()>=1000.)) {
+                    return Err(format!("invalid actor {k}: alphanumeric ID, uniform scale, valid pose and explicit look required"));
+                }
+            }
+        }
+        if count>16{return Err("actor limit exceeded".into());}
         Ok(())
     }
     fn source(&self)->String {
         let mut out=String::from("# RefStudio generated; Z-up, metres.\n");
-        for (i,o) in self.objects.values().enumerate() {
+        for (i,(key,o)) in self.objects.iter().enumerate() {
+            if o.is_actor(){continue;}
+            let name=format!("rsobj_{}",key.bytes().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join(""));
             let s:V=std::array::from_fn(|i|o.scale[i]*o.asset.size[i]);
             let shape= match o.asset.kind.as_str() {
                 "ridge"=>format!("load(\"terrain_{i}.obj\") | scale({},{},{}) | move(0,0,{})",s[0],s[1],s[2],-s[2]/2.),
@@ -73,11 +92,11 @@ impl Scene {
                 "sphere"=>format!("sphere(0.5,segs=20) | scale({},{},{})",s[0],s[1],s[2]),
                 _=>format!("cone(0.5,0.02,1,segs=16) | scale({},{},{})",s[0],s[1],s[2])
             };
-            out.push_str(&format!("p{i} = {shape} | rot(0,0,{}) | move({},{},{}) | color({},{},{})\n",o.yaw,o.pos[0],o.pos[1],o.pos[2]+s[2]/2.,o.color[0],o.color[1],o.color[2]));
+            out.push_str(&format!("{name} = {shape} | rot(0,0,{}) | move({},{},{}) | color({},{},{})\n",o.yaw,o.pos[0],o.pos[1],o.pos[2]+s[2]/2.,o.color[0],o.color[1],o.color[2]));
         }
         out
     }
-    fn emit(&self, script:&Path, camera:&Path)->Res<()> {
+    fn emit_geometry(&self, script:&Path, camera:&Path)->Res<()> {
         if script==camera || script.exists() || camera.exists() {return Err("output paths must be new and distinct".into());}
         let parent=script.parent().unwrap_or(Path::new("."));
         let file=script.file_name().and_then(|s|s.to_str()).ok_or("invalid scene filename")?;
@@ -96,6 +115,23 @@ impl Scene {
         for (path,bytes) in pending {save_new(&path,bytes.as_bytes())?;}
         save_new(script,src.as_bytes())?;
         save_new(camera,&json(&self.camera)?)
+    }
+    fn render_scene(&self,human:&Path,beast:&Path,dir:&Path)->Res<()> {
+        if !self.objects.values().any(Object::is_actor){return Err("no actors; use emit/render".into());}
+        if self.camera.width>2048||self.camera.height>2048{return Err("combined pose raster max 2048; export full-resolution beauty separately".into());}
+        let mut actors=Vec::new();
+        for (key,o) in &self.objects {
+            if o.is_actor(){
+                actors.push(serde_json::json!({"id":key,"kind":o.asset.kind,"frame":o.frame,"position":o.pos,"yaw":o.yaw,"scale":o.scale[0],"color":o.color,"look":o.look,"lean":o.lean}));
+            }
+        }
+        let spec=serde_json::json!({"actors":actors,"props":[]});
+        fs::create_dir(dir).map_err(|e|e.to_string())?;
+        let geometry=dir.join("geometry.sculta");let camera=dir.join("camera.json");
+        self.emit_geometry(&geometry,&camera)?;
+        let spec_path=dir.join("actors.json");save_new(&spec_path,&json(&spec)?)?;
+        let source=fs::read_to_string(geometry).map_err(|e|e.to_string())?;
+        crate::pose::ensemble_with_geometry(&spec_path,human,beast,&camera,dir,Some(&source))
     }
 }
 fn default_seed()->u32 {42}
@@ -130,7 +166,7 @@ fn patch(s:&Scene,c:&Catalog,code:&str)->Res<Scene> {
             let asset=assets.get(&asset_id).ok_or_else(||err(format!("unknown asset {asset_id}")))?.clone();
             let mut s=st.borrow_mut();
             if !id(&key)||s.objects.contains_key(&key)||s.objects.len()>=LIMIT||!valid([x,y,z]) {return Err(err("invalid or duplicate object ID/position"));}
-            s.objects.insert(key,Object{asset_id,color:asset.color,asset,pos:[x,y,z],scale:[1.;3],yaw:0.,seed:default_seed()});Ok(())
+            s.objects.insert(key,Object{asset_id,color:asset.color,asset,pos:[x,y,z],scale:[1.;3],yaw:0.,seed:default_seed(),frame:0,look:None,lean:0.});Ok(())
         })?)?;
         for (name,kind) in [("box","box"),("sphere","sphere"),("cone","cone")] {
             let st=state.clone();
@@ -138,7 +174,7 @@ fn patch(s:&Scene,c:&Catalog,code:&str)->Res<Scene> {
                 let size=[x,y,z];let mut s=st.borrow_mut();
                 if !id(&key)||s.objects.contains_key(&key)||s.objects.len()>=LIMIT||!positive(size){return Err(err("invalid primitive"));}
                 let asset=Asset{label:kind.into(),kind:kind.into(),size,color:[0.7;3]};
-                s.objects.insert(key,Object{asset_id:format!("primitive.{kind}"),color:asset.color,asset,pos:[0.;3],scale:[1.;3],yaw:0.,seed:default_seed()});Ok(())
+                s.objects.insert(key,Object{asset_id:format!("primitive.{kind}"),color:asset.color,asset,pos:[0.;3],scale:[1.;3],yaw:0.,seed:default_seed(),frame:0,look:None,lean:0.});Ok(())
             })?)?;
         }
         for name in ["move","scale","color"] {
@@ -158,6 +194,18 @@ fn patch(s:&Scene,c:&Catalog,code:&str)->Res<Scene> {
             if !value.is_finite()||!(0.001..=10000.).contains(&value){return Err(err("invalid parameter"));}
             modify(&mut st.borrow_mut(),&key,|o|{o.scale[axis]=value/o.asset.size[axis];Ok(())})
         })?)?;
+        let st=state.clone();
+        g.set("pose",lua.create_function(move |_,(key,frame):(String,usize)|modify(&mut st.borrow_mut(),&key,|o|{
+            if !o.is_actor(){return Err(err("pose needs actor"));}o.frame=frame;Ok(())
+        }))?)?;
+        let st=state.clone();
+        g.set("look",lua.create_function(move |_,(key,x,y,z):(String,f64,f64,f64)|modify(&mut st.borrow_mut(),&key,|o|{
+            if !o.is_actor(){return Err(err("look needs actor"));}o.look=Some([x,y,z]);Ok(())
+        }))?)?;
+        let st=state.clone();
+        g.set("lean",lua.create_function(move |_,(key,v):(String,f64)|modify(&mut st.borrow_mut(),&key,|o|{
+            if !o.is_actor(){return Err(err("lean needs actor"));}o.lean=v;Ok(())
+        }))?)?;
         let st=state.clone();
         g.set("seed",lua.create_function(move |_,(key,value):(String,u32)|modify(&mut st.borrow_mut(),&key,|o|{o.seed=value;Ok(())}))?)?;
         let st=state.clone();
@@ -195,8 +243,9 @@ pub fn command(args:&[String])->Res<()> {
     match (args.first().map(String::as_str),args.len()){
         (Some("new"),3)=>{let c=catalog()?;let s=patch(&Scene::new(&c),&c,&read(p(1))?)?;save_new(p(2),&json(&s)?)}
         (Some("patch"),5)=>{let s=load(p(1))?;let rev=args[2].parse::<u32>().map_err(|_|"expected numeric revision")?;if s.revision!=rev{return Err("stale revision".into());}let next=patch(&s,&catalog()?,&read(p(3))?)?;save_new(p(4),&json(&next)?)}
-        (Some("emit"),4)=>{let s=load(p(1))?;s.emit(p(2),p(3))}
-        (Some("summary"),2)=>{let s=load(p(1))?;println!("rev={} catalog={} camera={}x{}",s.revision,s.catalog,s.camera.width,s.camera.height);for (k,o) in s.objects{println!("{k} {} pos={:?} scale={:?} yaw={} seed={}",o.asset_id,o.pos,o.scale,o.yaw,o.seed);}Ok(())}
+        (Some("emit"),4)=>{let s=load(p(1))?;if s.objects.values().any(Object::is_actor){return Err("actors present; use render-scene".into());}s.emit_geometry(p(2),p(3))}
+        (Some("render-scene"),5)=>{let s=load(p(1))?;s.render_scene(p(2),p(3),p(4))}
+        (Some("summary"),2)=>{let s=load(p(1))?;println!("rev={} catalog={} camera={}x{}",s.revision,s.catalog,s.camera.width,s.camera.height);for (k,o) in s.objects{println!("{k} {} pos={:?} scale={:?} yaw={} seed={} pose={} look={:?} lean={}",o.asset_id,o.pos,o.scale,o.yaw,o.seed,o.frame,o.look,o.lean);}Ok(())}
         (Some("catalog"),1)=>{for (k,a) in catalog()?.assets{println!("{k} {}",a.label);}Ok(())}
         (Some("catalog"),2)=>{let c=catalog()?;let a=c.assets.get(&args[1]).ok_or("unknown asset")?;println!("{}",String::from_utf8(json(a)?).map_err(|e|e.to_string())?);Ok(())}
         _=>Err("invalid scene command; ref --help".into())
@@ -213,6 +262,15 @@ mod tests{
     }
     #[test]fn lua_limits_and_file_access(){let c=catalog().unwrap();let s=Scene::new(&c);
         for code in ["while true do end","os.execute('echo bad')","loadfile('/etc/passwd')","pcall(function() end)","ratio(4096,4096)"]{assert!(patch(&s,&c,code).is_err(),"{code}");}
+    }
+    #[test]fn actors_are_transactional(){
+        let c=catalog().unwrap();
+        let a=patch(&Scene::new(&c),&c,r#"add("human.f01","f1",0,0,0);look("f1",1,0,1);pose("f1",3);add("mnt.ridge01","mount1",0,4,0)"#).unwrap();
+        let b=patch(&a,&c,r#"scale("mount*",1,1,.5)"#).unwrap();
+        assert_eq!(a.objects["f1"],b.objects["f1"]);assert_eq!(a.camera,b.camera);
+        assert!(patch(&a,&c,r#"scale("f1",1,1,2)"#).is_err());
+        assert!(patch(&a,&c,r#"pose("f1",99)"#).is_err());
+        assert!(!a.source().contains("f1"));
     }
     #[test]fn deterministic_source(){let c=catalog().unwrap();let code=r#"for i=1,3 do add("mnt.01","m"..i,i*2,4,0) end"#;
         let a=patch(&Scene::new(&c),&c,code).unwrap();let b=patch(&Scene::new(&c),&c,code).unwrap();assert_eq!(a,b);assert_eq!(a.source(),b.source());}

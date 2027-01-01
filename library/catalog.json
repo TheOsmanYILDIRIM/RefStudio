@@ -70,6 +70,48 @@
         0.43,
         0.37
       ]
+    },
+    "human.f01": {
+      "label": "Baroque woman, BoneDry pose proxy",
+      "kind": "woman",
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        0.42,
+        0.08,
+        0.13
+      ]
+    },
+    "human.m01": {
+      "label": "Baroque man, BoneDry pose proxy",
+      "kind": "man",
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        0.07,
+        0.09,
+        0.16
+      ]
+    },
+    "beast.01": {
+      "label": "Quadruped, BoneDry pose proxy",
+      "kind": "beast",
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        0.035,
+        0.035,
+        0.045
+      ]
     }
   }
 }
