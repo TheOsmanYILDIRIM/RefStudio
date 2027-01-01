@@ -14,7 +14,7 @@ struct Camera{eye:V,target:V,up:V,width:u32,height:u32,ortho_height:Option<f64>,
 struct Projection{eye:V,right:V,up:V,fwd:V,w:u32,h:u32,scale:f64,perspective:bool,near:f64}
 impl Projection{
     fn new(c:Camera)->R<Self>{
-        if !(1..=2048).contains(&c.width)||!(1..=2048).contains(&c.height){return Err("camera dimensions outside native render range".into())}
+        if !(1..=4096).contains(&c.width)||!(1..=4096).contains(&c.height)||c.width as u64*c.height as u64>8_500_000{return Err("camera dimensions outside native render range".into())}
         let d=sub(c.target,c.eye);let fwd=norm(d)?;let right=norm(cross(fwd,c.up))?;let up=cross(right,fwd);
         let (scale,perspective)=match(c.ortho_height,c.fov_y_degrees){
             (Some(h),None) if h.is_finite()&&h>0.0=>(c.height as f64/h,false),
@@ -276,6 +276,8 @@ pub(crate) fn ensemble_with_geometry(spec:&Path,human:&Path,beast:&Path,cam:&Pat
     let mut people=Vec::new();let mut records=Vec::new();
     let mut names=std::collections::BTreeSet::new();
     let mut counter=0;
+    let stroke=(p.h as f64/400.).max(1.0);
+    let radius=stroke*2./3.;
     for a in &spec.actors{
         if !safe_id(&a.id)||!names.insert(a.id.clone())||!matches!(a.kind.as_str(),"woman"|"man"|"beast")||!finite(a.position)||!finite(a.look)||!pigment(a.color)||!a.yaw.is_finite()||a.yaw.abs()>360.||!a.lean.is_finite()||a.lean.abs()>1.||!(0.2..=4.).contains(&a.scale){return Err("invalid actor".into())}
         let (mut js,t)=joints(if a.kind=="beast"{&b}else{&h},a.frame)?;
@@ -294,9 +296,9 @@ pub(crate) fn ensemble_with_geometry(spec:&Path,human:&Path,beast:&Path,cam:&Pat
             if let Some(v)=points[n]{
                 let color=if a.kind=="beast"{"#8888ff"}else if n.ends_with("_L"){"#00d6ff"}else if n.ends_with("_R"){"#ff7755"}else{"#ffd84c"};
                 if let Some(u)=j.parent.as_ref().and_then(|s|points.get(s)).copied().flatten(){
-                    if (v[0]-u[0]).hypot(v[1]-u[1])>0.01{writeln!(dsl,"l{counter} = line(({:.4},{:.4}),({:.4},{:.4})) | stroke(\"{color}\",width=3);",v[0],v[1],u[0],u[1]).unwrap();}
+                    if (v[0]-u[0]).hypot(v[1]-u[1])>0.01{writeln!(dsl,"l{counter} = line(({:.4},{:.4}),({:.4},{:.4})) | stroke(\"{color}\",width={stroke:.4});",v[0],v[1],u[0],u[1]).unwrap();}
                 }
-                writeln!(dsl,"j{counter} = circle(r=2,at=({:.4},{:.4})) | fill(\"#ffffff\");",v[0],v[1]).unwrap();counter+=1;
+                writeln!(dsl,"j{counter} = circle(r={radius:.4},at=({:.4},{:.4})) | fill(\"#ffffff\");",v[0],v[1]).unwrap();counter+=1;
             }
         }
         records.push(json!({"id":a.id,"kind":a.kind,"frame":a.frame,"time_seconds":t,"position":a.position,"yaw":a.yaw,"look":a.look,"joints":js.iter().map(|(n,j)|json!({"name":n,"world_z_up_m":j.world,"pixel_xy_depth_m":points[n],"parent":j.parent})).collect::<Vec<_>>()}));

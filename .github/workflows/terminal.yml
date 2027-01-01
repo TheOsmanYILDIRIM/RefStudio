@@ -300,6 +300,47 @@ jobs:
           assert p['catalog_sha256']==hashlib.sha256(Path('library/catalog.json').read_bytes()).hexdigest()
           assert p['rig_sha256']==[hashlib.sha256(Path(f'evidence/{n}-rig/rig.glb').read_bytes()).hexdigest() for n in ['walk','wolf']]
           PY
+          bin/ref library-install library "$MANIFEST_SHA" evidence/library-cache
+          bin/ref library-install library "$MANIFEST_SHA" evidence/library-cache
+          cmp library/catalog.json "evidence/library-cache/$MANIFEST_SHA/catalog.json"
+          if bin/ref library-install evidence/tampered-library "$MANIFEST_SHA" evidence/rejected-cache; then exit 1; fi
+          test ! -e evidence/rejected-cache
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          p=Path('evidence/library-v2')
+          p.mkdir()
+          c=json.loads(Path('library/catalog.json').read_text())
+          c['revision']='builtin-2'
+          c['assets']['box.02']=dict(c['assets']['box.01'],label='Second box')
+          data=json.dumps(c).encode()
+          (p/'catalog.json').write_bytes(data)
+          (p/'manifest.json').write_text(json.dumps({'schema':1,'revision':c['revision'],'catalog_sha256':hashlib.sha256(data).hexdigest()}))
+          PY
+          V2_SHA=$(sha256sum evidence/library-v2/manifest.json | cut -d' ' -f1)
+          bin/ref library-install evidence/library-v2 "$V2_SHA" evidence/library-cache
+          test -f "evidence/library-cache/$MANIFEST_SHA/catalog.json"
+          REFSTUDIO_LIBRARY="evidence/library-cache/$V2_SHA" REFSTUDIO_LIBRARY_SHA256="$V2_SHA" bin/ref catalog box.02
+          if REFSTUDIO_LIBRARY="evidence/library-cache/$V2_SHA" REFSTUDIO_LIBRARY_SHA256="$V2_SHA" bin/ref patch evidence/unified.json 1 examples/baroque-layers.lua evidence/wrong-catalog.json; then exit 1; fi
+          test ! -e evidence/wrong-catalog.json
+          bin/ref patch evidence/unified-layered.json 2 examples/full-size.lua evidence/unified-full.json
+          bin/ref render-scene evidence/unified-full.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/unified-full
+          bin/ref passes evidence/unified-full/scene.sculta evidence/unified-full/camera.json evidence/unified-full/passes
+          python3 - <<'PY'
+          import json,struct,math
+          from pathlib import Path
+          a=Path('evidence/unified-layered')
+          b=Path('evidence/unified-full')
+          for f in ['beauty.png','pose.png','composite.png','geometry-alpha.png','layers-under.png','layers-over.png','passes/depth.png','passes/normal.png','passes/object-id.png','passes/mask.png']:
+              assert struct.unpack('>II',(b/f).read_bytes()[16:24])==(1080,2400),f
+          x,y=[json.loads((p/'pose.json').read_text()) for p in [a,b]]
+          for u,v in zip(x['refstudio']['actors'],y['refstudio']['actors']):
+              for j,k in zip(u['joints'],v['joints']):
+                  assert j['world_z_up_m']==k['world_z_up_m']
+                  if j['pixel_xy_depth_m'] is not None:
+                      assert math.dist([2*z for z in j['pixel_xy_depth_m'][:2]],k['pixel_xy_depth_m'][:2])<1e-8
+          assert (b/'passes/depth.f32le').stat().st_size==1080*2400*4
+          PY
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()

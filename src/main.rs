@@ -87,7 +87,7 @@ fn execute(args: &[String]) -> Result<(), String> {
             run("jolteon", &[Path::new("eval"),p(1),Path::new("--backend"),Path::new("cpu"),Path::new("--out"),p(2)])?;
             png_size(p(2)).map_err(|e| e.to_string())?; Ok(())
         },
-        Some("new" | "patch" | "emit" | "summary" | "catalog" | "render-scene" | "library-check" | "pin-rigs") => scene::command(args),
+        Some("new" | "patch" | "emit" | "summary" | "catalog" | "render-scene" | "library-check" | "library-install" | "pin-rigs") => scene::command(args),
         Some("draw") if args.len() == 3 => vector::draw(p(1),p(2)),
         Some("rig") if args.len() == 3 => rig::rig(p(1),p(2)),
         Some("pose") if args.len() == 5 => pose::pose(p(1),p(2),args[3].parse().map_err(|_|"invalid frame index")?,p(4)),
@@ -99,7 +99,7 @@ fn execute(args: &[String]) -> Result<(), String> {
             run("clipen", &[Path::new("--help")])?;
             run("bonedry", &[Path::new("--help")])
         },
-        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor\nref new SCRIPT.lua OUT.json\nref patch IN.json EXPECTED_REV SCRIPT.lua OUT.json\nref emit IN.json OUT.sculta CAMERA.json\nref summary IN.json\nref catalog [ID]\nref draw INPUT.svg|INPUT.clipen NEW_OUTDIR\nref rig INPUT.bd NEW_OUTDIR\nref pose RIG.glb CAMERA.json FRAME NEW_OUTDIR\nref passes SCENE.sculta CAMERA.json NEW_OUTDIR\nref ensemble SPEC.json HUMAN.glb BEAST.glb CAMERA.json NEW_OUTDIR\nref render-scene SNAPSHOT.json HUMAN.glb BEAST.glb NEW_OUTDIR\nref library-check DIR TRUSTED_MANIFEST_SHA256\nref pin-rigs SNAPSHOT.json EXPECTED_REV HUMAN.glb BEAST.glb OUT.json"); Ok(()) },
+        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor\nref new SCRIPT.lua OUT.json\nref patch IN.json EXPECTED_REV SCRIPT.lua OUT.json\nref emit IN.json OUT.sculta CAMERA.json\nref summary IN.json\nref catalog [ID]\nref draw INPUT.svg|INPUT.clipen NEW_OUTDIR\nref rig INPUT.bd NEW_OUTDIR\nref pose RIG.glb CAMERA.json FRAME NEW_OUTDIR\nref passes SCENE.sculta CAMERA.json NEW_OUTDIR\nref ensemble SPEC.json HUMAN.glb BEAST.glb CAMERA.json NEW_OUTDIR\nref render-scene SNAPSHOT.json HUMAN.glb BEAST.glb NEW_OUTDIR\nref library-check DIR TRUSTED_MANIFEST_SHA256\nref library-install DIR TRUSTED_MANIFEST_SHA256 CACHE_DIR\nref pin-rigs SNAPSHOT.json EXPECTED_REV HUMAN.glb BEAST.glb OUT.json"); Ok(()) },
         _ => Err("invalid arguments; run ref --help".into())
     }
 }

@@ -44,6 +44,33 @@ fn external_catalog(dir:&Path,expected:&str)->Res<Catalog>{
     let s=read(&dir.join("catalog.json"))?;
     checked_catalog(&m,&s)
 }
+// Import a trusted, already downloaded catalog pair into an immutable content-addressed cache.
+fn install_library(source:&Path,expected:&str,cache:&Path)->Res<()> {
+    if !hex_digest(expected){return Err("invalid trusted manifest SHA-256".into());}
+    let m=read(&source.join("manifest.json"))?;
+    if sha(m.as_bytes())!=expected{return Err("library manifest checksum mismatch".into());}
+    let data=read(&source.join("catalog.json"))?;
+    let c=checked_catalog(&m,&data)?;
+    fs::create_dir_all(cache).map_err(|e|e.to_string())?;
+    let dest=cache.join(expected);
+    if dest.exists(){
+        external_catalog(&dest,expected)?;
+        println!("already installed {} {}",c.revision,dest.display());return Ok(());
+    }
+    let tmp=cache.join(format!(".stage-{}-{}",expected,std::process::id()));
+    fs::create_dir(&tmp).map_err(|e|e.to_string())?;
+    let result=(||->Res<()>{
+        save_new(&tmp.join("manifest.json"),m.as_bytes())?;
+        save_new(&tmp.join("catalog.json"),data.as_bytes())?;
+        external_catalog(&tmp,expected)?;
+        fs::rename(&tmp,&dest).map_err(|e|e.to_string())?;
+        Ok(())
+    })();
+    if result.is_err(){let _=fs::remove_dir_all(&tmp);}
+    result?;
+    println!("installed {} {}",c.revision,dest.display());
+    Ok(())
+}
 fn rig_digest(p:&Path)->Res<String>{
     if fs::metadata(p).map_err(|e|e.to_string())?.len()>32_000_000{return Err("rig exceeds 32 MB".into());}
     let b=fs::read(p).map_err(|e|e.to_string())?;
@@ -172,7 +199,6 @@ impl Scene {
                 if expected!=&[rig_digest(human)?,rig_digest(beast)?]{return Err("rig checksum mismatch; use original pinned rigs".into());}
             }
         }
-        if (has_actors||!self.layers.is_empty())&&(self.camera.width>2048||self.camera.height>2048){return Err("combined pose/layer raster max 2048; export full-resolution 3D beauty separately".into());}
         if self.objects.is_empty(){return Err("no 3D objects; for standalone 2D use ref draw".into());}
         let mut actors=Vec::new();
         for (key,o) in &self.objects {
@@ -398,6 +424,7 @@ pub fn command(args:&[String])->Res<()> {
         (Some("patch"),5)=>{let s=load(p(1))?;let rev=args[2].parse::<u32>().map_err(|_|"expected numeric revision")?;if s.revision!=rev{return Err("stale revision".into());}let next=patch(&s,&catalog()?,&read(p(3))?)?;save_new(p(4),&json(&next)?)}
         (Some("emit"),4)=>{let s=load(p(1))?;if s.objects.values().any(Object::is_actor)||!s.layers.is_empty(){return Err("actors or screen layers present; use render-scene".into());}s.emit_geometry(p(2),p(3))}
         (Some("library-check"),3)=>{let c=external_catalog(p(1),&args[2])?;println!("verified catalog {} sha256={} assets={}",c.revision,c.digest,c.assets.len());Ok(())}
+        (Some("library-install"),4)=>install_library(p(1),&args[2],p(3)),
         (Some("pin-rigs"),6)=>{
             let mut s=load(p(1))?;
             let rev=args[2].parse::<u32>().map_err(|_|"expected numeric revision")?;
