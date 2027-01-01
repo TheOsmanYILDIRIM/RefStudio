@@ -1,0 +1,6 @@
+// Procedural quadruped, based on BoneDry MIT example.
+rig = quadruped_rig("wolf_3d")
+clip = rig
+  | animate(name="trot", duration=0.75, fps=30, loop=true)
+  | quadruped_gait("trot", speed=2.2)
+  | lint(swept_collision=false)

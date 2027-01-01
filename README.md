@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: df1da2d CI başarı; paket SHA ve VM sahne özeti doğrulandı, dağ kamera/top/right görüntüleri açıldı. Clipen vektör çizim ve SVG→Sculta köprüsü kodlandı, yeni CI bekleniyor. Tam v0.1 açık.
+Durum: f69adf7 Clipen CI ve VM doğrulaması başarılı; SVG/PNG ve 3D extrusion incelendi. BoneDry rig adapter kodlandı, CI bekleniyor. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
@@ -24,5 +24,8 @@ Z-up metre. JSON iç snapshot; kullanıcı kısa Lua yazar. Yeni snapshot oluşt
 
 RootCause örneği: `ref new examples/ridges.lua ridges.json`, ardından `ref emit ridges.json ridges.sculta camera.json` ve `ref render ridges.sculta camera.json ridges.png`. Oluşan OBJ'ler yalnız türetilmiş önbellektir; kaynak snapshot seed ve parametrelerdir. OBJ'ler .sculta dosyasının yanında taşınır.
 
-### Vektör çizim (CI bekliyor)
+### Vektör çizim (CI ve VM doğrulandı)
 `ref draw examples/window.clipen window-out` veya `ref draw examples/badge.svg badge-out`: SVG, PNG, audit ve Sculta profil dosyası. `ref export badge-out/profile.sculta badge.glb` ile kapalı 2D şekiller 3D extrude edilir. Bu aşama bağımsız vektör çıktısı ve geometrik köprü; kamera sabit 2D katman ve 3D billboard henüz uygulanmadı. Native .clipen/.svg kaynaklarını sadece güvenilir girdiden çalıştır; Lua sandbox'ından farklıdır.
+
+### Rig prototipi (CI bekliyor)
+`ref rig examples/walk.bd walk-out` ve `ref rig examples/wolf.bd wolf-out`: BoneDry native CLI ile animasyonlu GLB ve motion sheet. Bağımsız rig testi; barok sahnesiyle birleştirme, tek kare poz ve OpenPose henüz açık. .bd güvenilir kaynak girdisidir.
