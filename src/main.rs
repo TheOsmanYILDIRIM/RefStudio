@@ -3,6 +3,7 @@ mod terrain;
 mod vector;
 mod rig;
 mod pose;
+mod passes;
 use std::{env, fs, io, path::{Path, PathBuf}, process::{Command, ExitCode}};
 
 fn engine(name: &str) -> PathBuf {
@@ -24,6 +25,9 @@ fn run(name: &str, args: &[&Path]) -> Result<(), String> {
 // Sculta resolves asset paths relative to the process working directory.
 // Resolve the scene and all CLI paths against the caller before changing cwd.
 fn run_scene(scene:&Path, args:&[&Path])->Result<(),String> {
+    run_scene_pass(scene,args,None,None)
+}
+fn run_scene_pass(scene:&Path,args:&[&Path],pass:Option<&str>,depth_dir:Option<&Path>)->Result<(),String>{
     let scene=fs::canonicalize(scene).map_err(|e|e.to_string())?;
     let cwd=env::current_dir().map_err(|e|e.to_string())?;
     let mut argv=Vec::new();
@@ -35,7 +39,12 @@ fn run_scene(scene:&Path, args:&[&Path])->Result<(),String> {
     }
     let exe=engine("sculta");
     let exe=if exe.components().count()>1 && exe.is_relative(){cwd.join(exe)}else{exe};
-    let status=Command::new(&exe).args(argv).arg(&scene).current_dir(scene.parent().ok_or("no scene directory")?).status().map_err(|e|e.to_string())?;
+    let mut cmd=Command::new(&exe);
+    cmd.args(argv).arg(&scene).current_dir(scene.parent().ok_or("no scene directory")?);
+    for key in ["REFSTUDIO_CAMERA_PASS","REFSTUDIO_DEPTH_RAW","REFSTUDIO_DEPTH_META"]{cmd.env_remove(key);}
+    if let Some(p)=pass{cmd.env("REFSTUDIO_CAMERA_PASS",p);}
+    if let Some(d)=depth_dir{cmd.env("REFSTUDIO_DEPTH_RAW",d.join("depth.f32le"));cmd.env("REFSTUDIO_DEPTH_META",d.join("depth.json"));}
+    let status=cmd.status().map_err(|e|e.to_string())?;
     if status.success(){Ok(())}else{Err(format!("sculta exited {status}"))}
 }
 fn render(scene: &Path, camera: &Path, output: &Path) -> Result<(), String> {
@@ -82,13 +91,14 @@ fn execute(args: &[String]) -> Result<(), String> {
         Some("draw") if args.len() == 3 => vector::draw(p(1),p(2)),
         Some("rig") if args.len() == 3 => rig::rig(p(1),p(2)),
         Some("pose") if args.len() == 5 => pose::pose(p(1),p(2),args[3].parse().map_err(|_|"invalid frame index")?,p(4)),
+        Some("passes") if args.len() == 4 => passes::render(p(1),p(2),p(3)),
         Some("doctor") if args.len() == 1 => {
             run("sculta", &[Path::new("--version")])?;
             run("jolteon", &[Path::new("--help")])?;
             run("clipen", &[Path::new("--help")])?;
             run("bonedry", &[Path::new("--help")])
         },
-        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor\nref new SCRIPT.lua OUT.json\nref patch IN.json EXPECTED_REV SCRIPT.lua OUT.json\nref emit IN.json OUT.sculta CAMERA.json\nref summary IN.json\nref catalog [ID]\nref draw INPUT.svg|INPUT.clipen NEW_OUTDIR\nref rig INPUT.bd NEW_OUTDIR\nref pose RIG.glb CAMERA.json FRAME NEW_OUTDIR"); Ok(()) },
+        None | Some("--help") | Some("help") => { println!("ref 0.1.0 — bootstrap\nref render SCENE.sculta CAMERA.json OUT.png\nref views SCENE.sculta OUTDIR\nref export SCENE.sculta OUT.glb\nref inspect SCENE.sculta\nref jolt SCENE.jolt OUT.png\nref doctor\nref new SCRIPT.lua OUT.json\nref patch IN.json EXPECTED_REV SCRIPT.lua OUT.json\nref emit IN.json OUT.sculta CAMERA.json\nref summary IN.json\nref catalog [ID]\nref draw INPUT.svg|INPUT.clipen NEW_OUTDIR\nref rig INPUT.bd NEW_OUTDIR\nref pose RIG.glb CAMERA.json FRAME NEW_OUTDIR\nref passes SCENE.sculta CAMERA.json NEW_OUTDIR"); Ok(()) },
         _ => Err("invalid arguments; run ref --help".into())
     }
 }

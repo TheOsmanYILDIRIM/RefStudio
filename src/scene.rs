@@ -41,7 +41,7 @@ impl Default for Camera {
 }
 impl Camera {
     fn check(&self)->bool {
-        if !valid(self.eye)||!valid(self.target)||!valid(self.up)||!self.ortho_height.is_finite()||!(0.01..=10000.).contains(&self.ortho_height)||!(1..=2048).contains(&self.width)||!(1..=2048).contains(&self.height) {return false;}
+        if !valid(self.eye)||!valid(self.target)||!valid(self.up)||!self.ortho_height.is_finite()||!(0.01..=10000.).contains(&self.ortho_height)||!(1..=4096).contains(&self.width)||!(1..=4096).contains(&self.height)||self.width as u64*self.height as u64>8_500_000 {return false;}
         let d=std::array::from_fn::<_,3,_>(|i|self.target[i]-self.eye[i]);
         let u=self.up;
         let cross=[d[1]*u[2]-d[2]*u[1],d[2]*u[0]-d[0]*u[2],d[0]*u[1]-d[1]*u[0]];
@@ -57,7 +57,7 @@ struct Scene { schema:u32, revision:u32, catalog:String, camera:Camera, objects:
 impl Scene {
     fn new(c:&Catalog)->Self { Self{schema:1,revision:0,catalog:c.revision.clone(),camera:Camera::default(),objects:BTreeMap::new()} }
     fn check(&self)->Res<()> {
-        if self.schema!=1||!id(&self.catalog)||!self.camera.check()||self.objects.len()>LIMIT { return Err("invalid scene or camera (native preview max 2048px)".into()); }
+        if self.schema!=1||!id(&self.catalog)||!self.camera.check()||self.objects.len()>LIMIT { return Err("invalid scene or camera (max 4096px, 8.5M pixels)".into()); }
         for (k,o) in &self.objects {
             if !id(k)||!id(&o.asset_id)||!o.asset.check()||!valid(o.pos)||!positive(o.scale)||!positive(std::array::from_fn(|i|o.scale[i]*o.asset.size[i]))||!rgb(o.color)||!o.yaw.is_finite()||o.yaw.abs()>36000. { return Err(format!("invalid object {k}")); }
         }
@@ -212,7 +212,7 @@ mod tests{
         assert!(patch(&s,&c,r#"move("m1",1,0,0); add("bad","x",0,0,0)"#).is_err());assert_eq!(s.objects["m1"].pos,[0.,5.,0.]);
     }
     #[test]fn lua_limits_and_file_access(){let c=catalog().unwrap();let s=Scene::new(&c);
-        for code in ["while true do end","os.execute('echo bad')","loadfile('/etc/passwd')","pcall(function() end)","ratio(1080,2400)"]{assert!(patch(&s,&c,code).is_err(),"{code}");}
+        for code in ["while true do end","os.execute('echo bad')","loadfile('/etc/passwd')","pcall(function() end)","ratio(4096,4096)"]{assert!(patch(&s,&c,code).is_err(),"{code}");}
     }
     #[test]fn deterministic_source(){let c=catalog().unwrap();let code=r#"for i=1,3 do add("mnt.01","m"..i,i*2,4,0) end"#;
         let a=patch(&Scene::new(&c),&c,code).unwrap();let b=patch(&Scene::new(&c),&c,code).unwrap();assert_eq!(a,b);assert_eq!(a.source(),b.source());}

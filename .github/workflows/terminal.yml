@@ -39,6 +39,7 @@ jobs:
           if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
           cargo test --locked
           cargo build --locked --release
+          python3 scripts/patch_sculta.py .upstream/sculta
           cargo build --locked --release --manifest-path .upstream/sculta/Cargo.toml -p sculta-cli
           cargo build --locked --release --manifest-path .upstream/jolteon/Cargo.toml --bin jolteon
           cargo build --locked --release --manifest-path .upstream/clipen/Cargo.toml -p clipen-cli
@@ -153,6 +154,25 @@ jobs:
           assert [j['world_z_up_m'] for j in a['refstudio']['joints']]==[j['world_z_up_m'] for j in c['refstudio']['joints']]
           assert a['people']!=c['people']
           assert not d['people'] and len(d['refstudio']['joints'])==15
+          PY
+          bin/ref passes examples/baroque.sculta examples/baroque-camera.json evidence/baroque-passes
+          bin/ref render examples/baroque.sculta examples/baroque-camera-full.json evidence/baroque-full.png
+          cmp evidence/baroque.png evidence/baroque-passes/beauty.png
+          python3 - <<'PY'
+          import struct,json,math
+          from pathlib import Path
+          p=Path('evidence/baroque-passes')
+          for n in ['beauty','alpha','mask','depth']:
+              b=(p/(n+'.png')).read_bytes()
+              assert struct.unpack('>II',b[16:24])==(540,1200), n
+              if n=='alpha': assert b[25]==6, 'alpha must be RGBA'
+          full=Path('evidence/baroque-full.png').read_bytes()
+          assert struct.unpack('>II',full[16:24])==(1080,2400)
+          v=list(struct.iter_unpack('<f',(p/'depth.f32le').read_bytes()))
+          d=[x[0] for x in v if math.isfinite(x[0])]
+          assert len(d)>100 and len(d)<len(v) and min(d)>0 and max(d)>min(d)
+          m=json.loads((p/'depth.json').read_text())
+          assert abs(min(d)-m['visible_min_m'])<1e-4 and abs(max(d)-m['visible_max_m'])<1e-4
           PY
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4

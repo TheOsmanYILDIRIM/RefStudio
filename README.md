@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: b508db5 CI başarı; düzeltilmiş BoneDry CLI ağsız VM'de iki rig için doğrulandı. Ortak Sculta kamera matematiğine göre BoneDry animasyon örnekleme ve kısmi BODY_25/PNG/SVG poz çıktısı kodlandı, yeni CI bekliyor. Tam v0.1 açık.
+Durum: d71f0de CI ve VM gerçek animasyon örneklemesi başarılı. Sculta'nın pinli kamera rasterizer'ına sınırlı 4096px/8.5MP ve opaque depth/mask/alpha uzantısı eklendi; CI bekliyor. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
@@ -31,3 +31,6 @@ RootCause örneği: `ref new examples/ridges.lua ridges.json`, ardından `ref em
 `ref rig examples/walk.bd walk-out` ve `ref rig examples/wolf.bd wolf-out`: BoneDry native CLI ile animasyonlu GLB ve motion sheet. Bağımsız rig testi; barok sahnesiyle birleştirme, tek kare poz ve OpenPose henüz açık. .bd güvenilir kaynak girdisidir.
 
 `ref pose walk-out/rig.glb examples/pose-camera.json 3 pose-out`: pinli BoneDry animasyonundan indeksli gerçek kare örneği; Sculta Z-up ortak kamera projeksiyonu, Clipen raster PNG/SVG ve named joint JSON. İnsan için kısmi BODY_25 (eksik yüz/el/ayak uçları confidence 0), hayvan için isimli eklem grafiği. Görünürlük yalnız kadraj içi; oklüzyon yok. Genel glTF rig ve sahne içi transform/çoklu karakter henüz desteklenmiyor.
+
+### Kamera referans pass'leri (CI bekliyor)
+`ref passes examples/baroque.sculta examples/baroque-camera.json passes-out` aynı kamera ve Sculta rasterizer ile beauty, RGBA alpha, opaque silhouette mask, depth PNG ve ham depth.f32le (metre, row-major, NaN background) + depth.json üretir. Normal/object-ID ve şeffaf yüzey depth henüz yok. `ref render examples/baroque.sculta examples/baroque-camera-full.json full.png` 1080×2400 gerçek render. Upstream değişikliği pinli kaynağa script ile uygulanır; 4096 piksel kenar, 8.5M piksel toplam sınırı. Pose/Clipen henüz 2048 sınırında.
