@@ -23,15 +23,41 @@ impl Asset {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Catalog { revision: String, assets: BTreeMap<String,Asset> }
+struct Catalog { revision: String, assets: BTreeMap<String,Asset>, #[serde(skip)] digest:String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest { schema:u32, revision:String, catalog_sha256:String }
+fn sha(bytes:&[u8])->String { use sha2::{Digest,Sha256};format!("{:x}",Sha256::digest(bytes)) }
+fn hex_digest(v:&str)->bool {v.len()==64&&v.bytes().all(|c|c.is_ascii_digit()||(b'a'..=b'f').contains(&c))}
+fn checked_catalog(manifest:&str,source:&str)->Res<Catalog>{
+    let m:Manifest=serde_json::from_str(manifest).map_err(|e|e.to_string())?;
+    let digest=sha(source.as_bytes());
+    if m.schema!=1||!id(&m.revision)||!hex_digest(&m.catalog_sha256)||m.catalog_sha256!=digest{return Err("library catalog checksum/schema mismatch".into());}
+    let mut c:Catalog=serde_json::from_str(source).map_err(|e|e.to_string())?;
+    if c.revision!=m.revision || c.assets.len()>2048 || c.assets.iter().any(|(k,a)|!id(k)||!a.check()) { return Err("invalid catalog or manifest revision mismatch".into()); }
+    c.digest=digest;Ok(c)
+}
+fn external_catalog(dir:&Path,expected:&str)->Res<Catalog>{
+    if !hex_digest(expected){return Err("expected lowercase SHA-256 from trusted manifest source".into());}
+    let m=read(&dir.join("manifest.json"))?;
+    if sha(m.as_bytes())!=expected{return Err("library manifest checksum mismatch".into());}
+    let s=read(&dir.join("catalog.json"))?;
+    checked_catalog(&m,&s)
+}
+fn rig_digest(p:&Path)->Res<String>{
+    if fs::metadata(p).map_err(|e|e.to_string())?.len()>32_000_000{return Err("rig exceeds 32 MB".into());}
+    let b=fs::read(p).map_err(|e|e.to_string())?;
+    if b.len()<20||!b.starts_with(b"glTF")||b.len()>32_000_000{return Err("expected bounded GLB rig".into());}
+    Ok(sha(&b))
+}
 fn catalog() -> Res<Catalog> {
-    let source= match std::env::var_os("REFSTUDIO_LIBRARY") {
-        Some(p) => read(&std::path::PathBuf::from(p).join("catalog.json"))?,
-        None => include_str!("../library/catalog.json").to_owned()
-    };
-    let c: Catalog=serde_json::from_str(&source).map_err(|e|e.to_string())?;
-    if !id(&c.revision) || c.assets.len()>2048 || c.assets.iter().any(|(k,a)|!id(k)||!a.check()) { return Err("invalid catalog".into()); }
-    Ok(c)
+    match std::env::var_os("REFSTUDIO_LIBRARY") {
+        Some(p) => {
+            let expected=std::env::var("REFSTUDIO_LIBRARY_SHA256").map_err(|_|"external library requires REFSTUDIO_LIBRARY_SHA256")?;
+            external_catalog(Path::new(&p),&expected)
+        }
+        None => checked_catalog(include_str!("../library/manifest.json"),include_str!("../library/catalog.json"))
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -67,11 +93,12 @@ impl Layer {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Scene { schema:u32, revision:u32, catalog:String, camera:Camera, objects:BTreeMap<String,Object>, #[serde(default,skip_serializing_if="BTreeMap::is_empty")] layers:BTreeMap<String,Layer> }
+struct Scene { schema:u32, revision:u32, catalog:String, #[serde(default,skip_serializing_if="Option::is_none")] catalog_sha256:Option<String>, #[serde(default,skip_serializing_if="Option::is_none")] rig_sha256:Option<[String;2]>, camera:Camera, objects:BTreeMap<String,Object>, #[serde(default,skip_serializing_if="BTreeMap::is_empty")] layers:BTreeMap<String,Layer> }
 impl Scene {
-    fn new(c:&Catalog)->Self { Self{schema:1,revision:0,catalog:c.revision.clone(),camera:Camera::default(),objects:BTreeMap::new(),layers:BTreeMap::new()} }
+    fn new(c:&Catalog)->Self { Self{schema:1,revision:0,catalog:c.revision.clone(),catalog_sha256:Some(c.digest.clone()),rig_sha256:None,camera:Camera::default(),objects:BTreeMap::new(),layers:BTreeMap::new()} }
     fn check(&self)->Res<()> {
         if self.schema!=1||!id(&self.catalog)||!self.camera.check()||self.objects.len()>LIMIT { return Err("invalid scene or camera (max 4096px, 8.5M pixels)".into()); }
+        if self.catalog_sha256.as_ref().is_some_and(|v|!hex_digest(v)) || self.rig_sha256.as_ref().is_some_and(|v|v.iter().any(|s|!hex_digest(s))){return Err("invalid source checksum".into());}
         for (k,o) in &self.objects {
             if !id(k)||!id(&o.asset_id)||!o.asset.check()||!valid(o.pos)||!positive(o.scale)||!positive(std::array::from_fn(|i|o.scale[i]*o.asset.size[i]))||!rgb(o.color)||!o.yaw.is_finite()||o.yaw.abs()>36000. { return Err(format!("invalid object {k}")); }
         }
@@ -140,6 +167,11 @@ impl Scene {
     }
     fn render_scene(&self,human:&Path,beast:&Path,dir:&Path)->Res<()> {
         let has_actors=self.objects.values().any(Object::is_actor);
+        if has_actors {
+            if let Some(expected)=&self.rig_sha256 {
+                if expected!=&[rig_digest(human)?,rig_digest(beast)?]{return Err("rig checksum mismatch; use original pinned rigs".into());}
+            }
+        }
         if (has_actors||!self.layers.is_empty())&&(self.camera.width>2048||self.camera.height>2048){return Err("combined pose/layer raster max 2048; export full-resolution 3D beauty separately".into());}
         if self.objects.is_empty(){return Err("no 3D objects; for standalone 2D use ref draw".into());}
         let mut actors=Vec::new();
@@ -245,7 +277,18 @@ fn modify(s:&mut Scene, selector:&str, mut f:impl FnMut(&mut Object)->mlua::Resu
 fn patch(s:&Scene,c:&Catalog,code:&str)->Res<Scene> {
     if code.len()>MAX_FILE as usize {return Err("script too large".into());}
     if s.catalog!=c.revision {return Err("catalog revision mismatch; use original catalog".into());}
-    let state=Rc::new(RefCell::new(s.clone()));
+    if let Some(expected)=&s.catalog_sha256 {
+        if expected!=&c.digest{return Err("catalog checksum mismatch; use original pinned catalog".into());}
+    }else{
+        // Legacy snapshots did not pin bytes. Only migrate if all existing
+        // catalog assets still have identical definitions (primitives are inline).
+        for o in s.objects.values(){
+            if !o.asset_id.starts_with("primitive.")&&c.assets.get(&o.asset_id)!=Some(&o.asset){return Err("legacy catalog asset mismatch".into());}
+        }
+    }
+    let mut working=s.clone();
+    working.catalog_sha256=Some(c.digest.clone());
+    let state=Rc::new(RefCell::new(working));
     let lua=Lua::new_with(StdLib::MATH|StdLib::STRING|StdLib::TABLE,LuaOptions::default()).map_err(|e|e.to_string())?;
     lua.set_memory_limit(16*1024*1024).map_err(|e|e.to_string())?;
     let ticks=Cell::new(0u32);
@@ -354,8 +397,18 @@ pub fn command(args:&[String])->Res<()> {
         (Some("new"),3)=>{let c=catalog()?;let s=patch(&Scene::new(&c),&c,&read(p(1))?)?;save_new(p(2),&json(&s)?)}
         (Some("patch"),5)=>{let s=load(p(1))?;let rev=args[2].parse::<u32>().map_err(|_|"expected numeric revision")?;if s.revision!=rev{return Err("stale revision".into());}let next=patch(&s,&catalog()?,&read(p(3))?)?;save_new(p(4),&json(&next)?)}
         (Some("emit"),4)=>{let s=load(p(1))?;if s.objects.values().any(Object::is_actor)||!s.layers.is_empty(){return Err("actors or screen layers present; use render-scene".into());}s.emit_geometry(p(2),p(3))}
+        (Some("library-check"),3)=>{let c=external_catalog(p(1),&args[2])?;println!("verified catalog {} sha256={} assets={}",c.revision,c.digest,c.assets.len());Ok(())}
+        (Some("pin-rigs"),6)=>{
+            let mut s=load(p(1))?;
+            let rev=args[2].parse::<u32>().map_err(|_|"expected numeric revision")?;
+            if s.revision!=rev{return Err("stale revision".into());}
+            if !s.objects.values().any(Object::is_actor){return Err("no actors to pin".into());}
+            s.rig_sha256=Some([rig_digest(p(3))?,rig_digest(p(4))?]);
+            s.revision=s.revision.checked_add(1).ok_or("revision overflow")?;
+            save_new(p(5),&json(&s)?)
+        }
         (Some("render-scene"),5)=>{let s=load(p(1))?;s.render_scene(p(2),p(3),p(4))}
-        (Some("summary"),2)=>{let s=load(p(1))?;println!("rev={} catalog={} camera={}x{}",s.revision,s.catalog,s.camera.width,s.camera.height);for (k,o) in s.objects{println!("{k} {} pos={:?} scale={:?} yaw={} seed={} pose={} look={:?} lean={}",o.asset_id,o.pos,o.scale,o.yaw,o.seed,o.frame,o.look,o.lean);}for(k,v)in s.layers{println!("layer {k} {} {:?} order={}",v.shape,v.rect,v.order);}Ok(())}
+        (Some("summary"),2)=>{let s=load(p(1))?;println!("rev={} catalog={} camera={}x{} catalog_sha256={:?} rig_sha256={:?}",s.revision,s.catalog,s.camera.width,s.camera.height,s.catalog_sha256,s.rig_sha256);for (k,o) in s.objects{println!("{k} {} pos={:?} scale={:?} yaw={} seed={} pose={} look={:?} lean={}",o.asset_id,o.pos,o.scale,o.yaw,o.seed,o.frame,o.look,o.lean);}for(k,v)in s.layers{println!("layer {k} {} {:?} order={}",v.shape,v.rect,v.order);}Ok(())}
         (Some("catalog"),1)=>{for (k,a) in catalog()?.assets{println!("{k} {}",a.label);}Ok(())}
         (Some("catalog"),2)=>{let c=catalog()?;let a=c.assets.get(&args[1]).ok_or("unknown asset")?;println!("{}",String::from_utf8(json(a)?).map_err(|e|e.to_string())?);Ok(())}
         _=>Err("invalid scene command; ref --help".into())
@@ -399,6 +452,17 @@ mod tests{
         assert_eq!(card_obj(&a.objects["panel"],&a.camera),card_obj(&b.objects["panel"],&b.camera));
         assert_ne!(card_obj(&a.objects["card"],&a.camera),card_obj(&b.objects["card"],&b.camera));
         assert!(patch(&a,&c,r#"scale("card",1,10,1)"#).is_err());
+    }
+    #[test]fn catalog_pins_and_legacy_migration(){
+        let c=catalog().unwrap();let a=patch(&Scene::new(&c),&c,r#"add("mnt.01","m1",0,0,0)"#).unwrap();
+        let mut changed=c.clone();changed.digest="0".repeat(64);
+        assert!(patch(&a,&changed,"").is_err());
+        let mut legacy=a.clone();legacy.catalog_sha256=None;
+        let migrated=patch(&legacy,&c,"").unwrap();
+        assert_eq!(migrated.catalog_sha256,Some(c.digest.clone()));
+        changed.assets.get_mut("mnt.01").unwrap().size[2]=99.;
+        assert!(patch(&legacy,&changed,"").is_err());
+        assert!(checked_catalog(include_str!("../library/manifest.json"),"{}").is_err());
     }
     #[test]fn deterministic_source(){let c=catalog().unwrap();let code=r#"for i=1,3 do add("mnt.01","m"..i,i*2,4,0) end"#;
         let a=patch(&Scene::new(&c),&c,code).unwrap();let b=patch(&Scene::new(&c),&c,code).unwrap();assert_eq!(a,b);assert_eq!(a.source(),b.source());}

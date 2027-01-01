@@ -10,7 +10,7 @@ RefStudio, AI ile konuşarak oluşturulan ve insan tarafından hassas biçimde d
 - [Kaynak motorlar ve sabit başlangıç revizyonları](UPSTREAM.md)
 - [Barok sahne: kanonik görsel kabul senaryosu](BAROQUE.md)
 
-Durum: e91b5a8 CI ve ağsız VM kamera-sabit katman doğrulaması başarılı. Katman kontur düzeltmesi ve dünya uzayı opak 2.5D kart prototipi eklendi; CI bekliyor. Tam v0.1 açık.
+Durum: 8c1ce60 CI ve ağsız VM kart/katman doğrulaması geçti; test kartlarının kadrajı VM'de düzeltildi. Katalog manifesti ve isteğe bağlı rig SHA-256 pinleme eklendi; yeni CI bekliyor. Tam v0.1 açık.
 
 ### Parametrik CLI (ilk taslak)
 ```sh
@@ -51,5 +51,9 @@ ref passes low-out/scene.sculta low-out/camera.json low-passes
 ### Kamera sabit 2D katman (CI ve VM doğrulandı)
 `ref patch scene.json 1 examples/baroque-layers.lua layered.json`, ardından render-scene. `layer(id, "rect"|"ellipse", x,y,w,h,r,g,b,a,order)` normalleştirilmiş 0–1 üst-sol koordinatları ve RGBA, negatif sıra 3D arkasında, sıfır veya pozitif önde. `unlayer(id)` kaldırır. Clipen transparan raster, ayrı 3D alpha ve PNG composite kullanılır. `beauty.png` ve teknik 3D pass'ler değişmez; `composite.png` katmanlı sonuçtur. Negatif katman varsa boş alan transparan kalır; opak zemin için tam ekran rect kullan. Yalnız kamera-sabit rect/ellipse; SVG kaynak katmanı ve dünya uzayı billboard henüz açık. 2048px katman raster sınırı.
 
-### Dünya uzayı 2.5D kartlar (CI bekliyor)
+### Dünya uzayı 2.5D kartlar (CI ve VM doğrulandı)
 `add("plane.01","panel",x,y,z)` sabit dikey düzlem, `add("billboard.01","card",x,y,z)` kayıtlı ortografik kameraya bakan kart. Alt kenar merkezi konum, scale X genişlik/Y kalınlık/Z yükseklik, yaw düzlemde dünya Z dönüşü veya billboard için ekran içi roll. Kapalı ince opak geometri; depth, mask, normal ve ID gerçek rasterizer'dan gelir. Debug görüşleri kartı yeniden yönlendirmez. Henüz SVG/PNG dokulu veya alfa kesimli sprite değil. Örnek `examples/cards.lua`, kamera değişimi `examples/cards-camera.lua`.
+
+### Sürüm pinleme (CI bekliyor)
+Dış kütüphane seçimi artık güvenilir kaynaktan alınan manifest SHA-256 gerektirir: `ref library-check LIB_DIR EXPECTED_SHA256`. `REFSTUDIO_LIBRARY=LIB_DIR REFSTUDIO_LIBRARY_SHA256=EXPECTED_SHA256 ref new script.lua scene.json`. Manifest katalog byte hash'i ve revision doğrular, Lua çalıştırmaz; yeni sahne katalog hash'ini saklar ve farklı katalogla patch reddedilir. Eski snapshot yalnız tüm mevcut asset tanımları eşleşirse yeni hash'e taşınır. Eski sürüm katalog dizinini sakla. Manifest hash'i aynı güvensiz kaynaktan alınırsa imza yerine geçmez; güvenilir GitHub commit/release üzerinden doğrula. Otomatik uzak indirme/atomik kurulum henüz yok.
+`ref pin-rigs scene.json 1 walk-out/rig.glb wolf-out/rig.glb pinned.json` yeni revision üretir; render-scene iki dosyanın SHA-256 değerini kontrol eder. Pinlenmemiş eski sahneler çalışmaya devam eder. Rig yolları güvenilir yerel girdidir; hash kimlik doğrulama değil byte bütünlüğü sağlar.

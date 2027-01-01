@@ -276,6 +276,30 @@ jobs:
           ids=json.loads((x/'passes/object-id.json').read_text())
           assert {p['name'] for p in ids['parts']}=={'rsobj_'+k.encode().hex() for k in a['objects']}
           PY
+          MANIFEST_SHA=$(sha256sum library/manifest.json | cut -d' ' -f1)
+          bin/ref library-check library "$MANIFEST_SHA"
+          REFSTUDIO_LIBRARY=library REFSTUDIO_LIBRARY_SHA256="$MANIFEST_SHA" bin/ref new examples/baroque.lua evidence/external-library.json
+          cmp evidence/unified.json evidence/external-library.json
+          if REFSTUDIO_LIBRARY=library bin/ref catalog; then exit 1; fi
+          mkdir evidence/tampered-library
+          cp library/*.json evidence/tampered-library/
+          echo ' ' >> evidence/tampered-library/catalog.json
+          if bin/ref library-check evidence/tampered-library "$MANIFEST_SHA"; then exit 1; fi
+          if bin/ref library-check library "$(printf '%064d' 0)"; then exit 1; fi
+          bin/ref pin-rigs evidence/unified.json 1 evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/pinned.json
+          bin/ref render-scene evidence/pinned.json evidence/walk-rig/rig.glb evidence/wolf-rig/rig.glb evidence/pinned
+          cmp evidence/unified/beauty.png evidence/pinned/beauty.png
+          cmp evidence/unified/pose.json evidence/pinned/pose.json
+          if bin/ref render-scene evidence/pinned.json evidence/wolf-rig/rig.glb evidence/walk-rig/rig.glb evidence/wrong-rigs; then exit 1; fi
+          test ! -e evidence/wrong-rigs
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          p=json.loads(Path('evidence/pinned.json').read_text())
+          assert p['revision']==2
+          assert p['catalog_sha256']==hashlib.sha256(Path('library/catalog.json').read_bytes()).hexdigest()
+          assert p['rig_sha256']==[hashlib.sha256(Path(f'evidence/{n}-rig/rig.glb').read_bytes()).hexdigest() for n in ['walk','wolf']]
+          PY
           sha256sum bin/* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
